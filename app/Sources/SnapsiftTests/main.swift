@@ -2705,7 +2705,15 @@ await checkCommitOrchestration()
 await checkExactDuplicatePass()
 await checkImageProviderSeam()
 await checkScanModes()
-await checkPhotoICloudPolicy()
+// The fake-PHAsset group segfaults on GitHub's macos-15 image before its
+// first check (upstream main does the same). CI may skip it by name so the
+// groups after it still run; the skip is printed and counted, never silent.
+if ProcessInfo.processInfo.environment["SNAPSIFT_SKIP_PHOTOKIT_FAKES"] != nil {
+    print("Photos iCloud policy and accounting\n  – skipped (SNAPSIFT_SKIP_PHOTOKIT_FAKES): crashes on this runner")
+    skipped += 1
+} else {
+    await checkPhotoICloudPolicy()
+}
 await checkPhotoSetReview()
 await checkCancelledPhotoScanReleasesWorkingSet()
 await checkChecksA()
