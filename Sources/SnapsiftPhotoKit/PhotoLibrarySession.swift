@@ -7,7 +7,7 @@ import SnapsiftVision
 /// the same content label, across the whole library and across time.
 public struct CategoryBucket: Identifiable {
     public let id: UUID
-    public let label: String      // already a display-ready name (apfel or top Vision tag)
+    public let label: String      // already a display-ready name (on-device model or top Vision tag)
     public let photos: [Photo]
     /// `id` is kept when a removal shrinks the set, so a shell's selection survives.
     init(id: UUID = UUID(), label: String, photos: [Photo]) {
@@ -997,7 +997,7 @@ public final class PhotoLibrarySession {
     /// "Similar sets": find sets of photos you took of the same thing — several
     /// near-same shots (like three poses of the same cat) — by clustering the
     /// chosen source on visual similarity (looser than Look-alikes), then naming
-    /// each set from its Vision content tags (prettified by apfel if available).
+    /// each set from its Vision content tags (named by the on-device model if available).
     /// The macOS app browses sets; a session without an enrichment port flags
     /// their members so a shell can review them (`deleteReviewed(in:)`).
     private func scanSimilarSets(source: ScanSource, captureDates: DateInterval?) async {
@@ -1063,10 +1063,10 @@ public final class PhotoLibrarySession {
         if await bailIfCancelled() { return }
 
         // Build the qualifying buckets first (cheap, main-actor), THEN name them
-        // with bounded concurrency. Each name awaits a Vision classify plus a fresh
-        // apfel LLM subprocess (Apple Intelligence), so a serial loop over hundreds
-        // of buckets is a long dead tail after all pixel work is done. apfel
-        // processes overlap fine — run ~4 in flight while preserving display order.
+        // with bounded concurrency. Each name awaits a Vision classify plus an
+        // on-device language-model call (Foundation Models), so a serial loop over
+        // hundreds of buckets is a long dead tail after all pixel work is done.
+        // Calls overlap fine — run ~4 in flight while preserving display order.
         struct PendingSet { let photos: [Photo]; let rep: String? }
         var pending: [PendingSet] = []
         for ids in idGroups {
@@ -1148,7 +1148,7 @@ public final class PhotoLibrarySession {
     }
 
     /// Name a set from the Vision tags of its representative frame, prettified by
-    /// apfel when available; otherwise the top tag (or a localized fallback).
+    /// the on-device model when available; otherwise the top tag (or a localized fallback).
     /// Nonisolated so the naming pass can run these concurrently off the main
     /// actor — the representative asset is resolved by the caller.
     private nonisolated static func setName(itemIdentifier: String?,

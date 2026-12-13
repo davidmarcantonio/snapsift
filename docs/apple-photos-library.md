@@ -28,7 +28,7 @@ Call `reconcileDeletionJournal()` after authorization at launch. Interrupted int
 
 ## Optional macOS enrichment
 
-`PhotoLibraryEnrichmentPort` supplies quality/size/edit facts, verified library identity, metadata and optional set naming. The macOS app's `MacPhotoLibraryEnrichment` implements it with the existing `QualitySidecar` and `Apfel`; those implementations remain in the macOS app. The public library never opens Photos.sqlite or uses private metadata keys.
+`PhotoLibraryEnrichmentPort` supplies quality/size/edit facts, verified library identity, metadata and optional set naming. The macOS app's `MacPhotoLibraryEnrichment` implements it with the existing `QualitySidecar` and `OnDeviceModel` (Foundation Models); those implementations remain in the macOS app. The public library never opens Photos.sqlite or uses private metadata keys.
 
 With no port, the session uses public PhotoKit resource metadata and timed per-asset edited-state reads. Unreadable edit state remains protected, quality contributes no signal, and unreadable size remains zero/unknown. Unavailable caption facts withhold exact-duplicate suggestions, matching macOS without Full Disk Access. On iOS 27 / macOS 27 built with the Xcode 27 SDK (`#if compiler(>=6.4)`), pass `PhotoLibrarySession(… descriptionSource: photoKitCaptionDescriptions(for:))` to read Photos captions instead: a non-empty caption makes a copy described, and a copy without one stays undetermined because PhotoKit exposes no title. Without a source, unavailable caption facts withhold exact-duplicate suggestions as before.
 

@@ -1226,7 +1226,7 @@ struct L10n: Sendable {
         case .zhTW: return smart ? "搜尋 · ↩ 智慧比對" : "篩選類別"
         }
     }
-    /// In-flight label while an apfel (Apple Intelligence) smart match runs.
+    /// In-flight label while an on-device (Apple Intelligence) smart match runs.
     func smartMatching() -> String {
         switch language {
         case .en: return "Smart matching…"

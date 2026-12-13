@@ -34,7 +34,7 @@ final class MacPhotoLibraryEnrichment: PhotoLibraryEnrichmentPort {
 
     nonisolated func setName(tags: [String], language: String) async -> String? {
         guard let language = Language(rawValue: language) else { return nil }
-        return await Apfel.albumName(tags: tags, language: language)
+        return await OnDeviceModel.albumName(tags: tags, language: language)
     }
 
     func loadEnrichment(assets: [PHAsset], shouldAbort: @escaping @Sendable () -> Bool) async {

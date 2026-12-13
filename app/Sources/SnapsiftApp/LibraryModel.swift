@@ -22,7 +22,7 @@ final class LibraryModel: ObservableObject {
     @Published var searchQuery = "" { didSet { apfelMatched = nil } }
     @Published var apfelMatched: Set<String>?
     @Published var apfelSearching = false
-    var apfelAvailable: Bool { Apfel.isInstalled }
+    var apfelAvailable: Bool { OnDeviceModel.isAvailable }
 
     init() {
         session = PhotoLibrarySession(
@@ -193,7 +193,7 @@ final class LibraryModel: ObservableObject {
         guard !q.isEmpty, apfelAvailable, !apfelSearching else { return }
         apfelSearching = true
         defer { apfelSearching = false }
-        if let matched = await Apfel.match(query: q, labels: categories.map(\.label)) {
+        if let matched = await OnDeviceModel.match(query: q, labels: categories.map(\.label)) {
             apfelMatched = Set(matched)
         }
     }
