@@ -15,11 +15,19 @@ public final class FolderImageProvider: ImageProvider, @unchecked Sendable {
     private let lock = NSLock()
     private var inFlight = 0
 
+    /// File identity, size and modification time of each primary file at
+    /// enumeration, for the on-disk scan cache (see `contentVersion`).
+    private let versions: [String: String]
+
     public init(items: [FolderItem], ubiquityPort: FolderUbiquityPort = .system) {
         self.ubiquityPort = ubiquityPort
         primaryURLs = Dictionary(items.map { ($0.id, $0.primary.url) },
                                  uniquingKeysWith: { first, _ in first })
         itemIdentifiers = Set(primaryURLs.keys)
+        versions = Dictionary(items.map { item in
+            let m = item.primary
+            return (item.id, "fs|\(m.volumeKey.rawValue)|\(m.fileID)|\(m.size)|\(m.modificationDate.timeIntervalSinceReferenceDate)")
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private final class Reply: @unchecked Sendable {
@@ -102,5 +110,13 @@ public final class FolderImageProvider: ImageProvider, @unchecked Sendable {
         case .documentLocal: return (512, 2)
         case .documentHighQuality: return (512, 30)
         }
+    }
+}
+
+extension FolderImageProvider: VersionedImageProvider {
+    /// Volume, inode, size and mtime as enumerated: any rewrite or replacement
+    /// of the file changes at least one of them.
+    public func contentVersion(for itemIdentifier: String) -> String? {
+        versions[itemIdentifier]
     }
 }

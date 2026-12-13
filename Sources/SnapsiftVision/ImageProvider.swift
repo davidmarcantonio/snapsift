@@ -19,3 +19,12 @@ public protocol ImageProvider {
     var itemIdentifiers: Set<String> { get }
     func image(for itemIdentifier: String, profile: ImageRequestProfile) async -> CGImage?
 }
+
+/// A provider that can say when an item's pixels may have changed. Only
+/// providers that adopt this get the on-disk scan cache; for any other provider
+/// every scan reads pixels, exactly as before.
+public protocol VersionedImageProvider: ImageProvider {
+    /// A token that changes whenever the item's pixels may have changed (an
+    /// edit, a rotation, a replaced file). nil means "unknown": never cached.
+    func contentVersion(for itemIdentifier: String) -> String?
+}

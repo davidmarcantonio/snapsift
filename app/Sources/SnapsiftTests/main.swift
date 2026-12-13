@@ -1,5 +1,6 @@
 import Foundation
 import SnapsiftCore
+import SnapsiftVision
 @testable import SnapsiftPhotoKit
 @testable import SnapsiftFolder
 
@@ -2696,6 +2697,10 @@ func checkCommitOrchestration() async {
     } catch { check(false, "orchestration: empty candidate test threw \(error)") }
 }
 
+// The on-disk scan cache stays off for the suite; ScanStoreTests installs
+// its own in-memory store and removes it again.
+await LookAlikeScanner.usePersistentStore(nil)
+await checkScanResultStore()
 await checkCommitOrchestration()
 await checkExactDuplicatePass()
 await checkImageProviderSeam()
