@@ -2708,21 +2708,9 @@ await checkCommitOrchestration()
 await checkExactDuplicatePass()
 await checkImageProviderSeam()
 await checkScanModes()
-// Groups that construct fake PHAsset subclasses segfault on GitHub's macos-15
-// image before their first check (upstream main does the same), which also
-// stops every later group. CI may skip them so the rest still run; each skip
-// is printed and counted, never silent.
-func photoKitFakes(_ name: String, _ body: () async -> Void) async {
-    if ProcessInfo.processInfo.environment["SNAPSIFT_SKIP_PHOTOKIT_FAKES"] != nil {
-        print("\(name)\n  – skipped (SNAPSIFT_SKIP_PHOTOKIT_FAKES): fake PHAsset crashes on this runner")
-        skipped += 1
-    } else {
-        await body()
-    }
-}
-await photoKitFakes("Photos iCloud policy and accounting") { await checkPhotoICloudPolicy() }
-await photoKitFakes("Similar sets reviewed as groups") { await checkPhotoSetReview() }
-await photoKitFakes("Cancelled Photos scan") { await checkCancelledPhotoScanReleasesWorkingSet() }
+await checkPhotoICloudPolicy()
+await checkPhotoSetReview()
+await checkCancelledPhotoScanReleasesWorkingSet()
 await checkChecksA()
 await checkChecksB()
 await checkFolderICloudPolicy()
@@ -3567,8 +3555,8 @@ checkFolderSessionMessages()
 
 await checkFolderLibrarySession()
 
-await photoKitFakes("Scan sources") { await checkScanSources() }
-await photoKitFakes("Photos caption descriptions") { await checkPhotoCaptionDescriptions() }
+await checkScanSources()
+await checkPhotoCaptionDescriptions()
 
 if skipped > 0 { print("\n– \(skipped) check(s) skipped: no Vision inference on this machine") }
 print(failures == 0 ? "\n✅ all Swift Core tests passed" : "\n❌ \(failures) failure(s)")
