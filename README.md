@@ -40,10 +40,11 @@ leaves your Mac.
 - **What "exact duplicate" compares, and what it doesn't.** Two copies can be
   byte-identical as *pixels* and still differ as *library entries*: one of them
   may be the copy you filed into albums or wrote a caption on. snapsift
-  compares **album membership and captions/titles/descriptions** and leaves the
-  copy carrying something extra unmarked (if it cannot read either signal, it
-  treats the copy as carrying it). It does **not** compare **keywords, people,
-  or places** — Photos exposes no public API for them, and a guard written from
+  compares **album membership, captions/titles/descriptions and keywords**
+  (keywords via `extendedMetadata`, macOS 27) and leaves the copy carrying
+  something extra unmarked (if it cannot read a signal, it treats the copy as
+  carrying it). It does **not** compare **people or places** — Photos exposes
+  no public API for them, and a guard written from
   an unverified database schema would fail silently in the worst way, by making
   every exact-duplicate suggestion disappear. Deleting the wrong copy is
   recoverable for 30 days from Recently Deleted, keywords and all; this is a
