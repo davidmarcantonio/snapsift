@@ -28,7 +28,8 @@ jobs:
         run: pytest -q
 
   swift:
-    runs-on: macos-15
+    # The app requires macOS 27: build and test with the Xcode 27 SDK on macOS 27.
+    runs-on: xcode-27
     # The suite takes about a minute; without a limit a hung test holds the
     # runner for the six-hour default.
     timeout-minutes: 20

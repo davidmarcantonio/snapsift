@@ -55,7 +55,8 @@ leaves your Mac.
   edited"). You can still force-delete a protected photo yourself; nothing else
   can. Videos are off by default.
 
-Build it (no Xcode needed):
+Requires **macOS 27** (this fork). Build it with the Xcode 27 toolchain
+(Command Line Tools are enough; no Xcode project needed):
 
 ```bash
 git clone https://github.com/CVERInc/snapsift

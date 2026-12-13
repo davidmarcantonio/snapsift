@@ -28,13 +28,9 @@ public func photoCaptionDescriptions(
     return facts
 }
 
-// `PHAssetExtendedMetadata` is declared by the Xcode 27 SDK (Swift 6.4); the
-// Swift 5.10 CI toolchain does not compile this block.
-#if compiler(>=6.4)
 /// Reads the Photos caption of each id from the library. Pass it as
 /// `PhotoLibrarySession(descriptionSource:)` on a platform without an
 /// enrichment port. nil when the lane times out or its breaker is tripped.
-@available(iOS 27, macOS 27, *)
 public func photoKitCaptionDescriptions(for ids: [String]) async -> [String: Bool]? {
     await photoCaptionDescriptions(for: ids) { ids in
         await PhotoKitSyncLane.call {
@@ -53,4 +49,3 @@ public func photoKitCaptionDescriptions(for ids: [String]) async -> [String: Boo
         }
     }
 }
-#endif

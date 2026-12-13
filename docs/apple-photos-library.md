@@ -1,6 +1,6 @@
 # Shared Apple Photos sessions
 
-The root `SnapsiftPhotoKit` product owns Apple Photos scan, review, persistence and deletion orchestration on iOS 17 and macOS 14. App shells own authorization, observation, localization and confirmation UI. It has no third-party dependencies.
+The root `SnapsiftPhotoKit` product owns Apple Photos scan, review, persistence and deletion orchestration on iOS 27 and macOS 27. App shells own authorization, observation, localization and confirmation UI. It has no third-party dependencies.
 
 ## Scan
 

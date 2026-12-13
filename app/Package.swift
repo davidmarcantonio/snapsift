@@ -7,7 +7,7 @@ import PackageDescription
 // matching the clioil/reepub family convention.
 let package = Package(
     name: "app",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("27.0")],
     products: [
         .executable(name: "SnapsiftApp", targets: ["SnapsiftApp"]),
         .executable(name: "SnapsiftTests", targets: ["SnapsiftTests"]),
