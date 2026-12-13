@@ -25,7 +25,7 @@ Usage:
 """
 
 from __future__ import annotations
-import argparse, io, json, re, webbrowser
+import argparse, hmac, io, json, re, secrets, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -95,9 +95,10 @@ PAGE = r"""<!doctype html>
 <main id="main"></main>
 <div id="toast"></div>
 <script>
+const TOKEN = '__SNAPSIFT_TOKEN__';
 let GROUPS = [];
 async function load() {
-  GROUPS = await (await fetch('/api/groups')).json();
+  GROUPS = await (await fetch('/api/groups', {headers:{'x-snapsift-token':TOKEN}})).json();
   document.getElementById('ngroups').textContent = GROUPS.length;
   render();
 }
@@ -149,7 +150,8 @@ async function exportList() {
     if (!p.is_keeper && !p.protected) deletes.push(p.uuid);
   }));
   const r = await (await fetch('/api/export', {method:'POST',
-    headers:{'content-type':'application/json'}, body:JSON.stringify({deletes})})).json();
+    headers:{'content-type':'application/json', 'x-snapsift-token':TOKEN},
+    body:JSON.stringify({deletes})})).json();
   toast(`Wrote ${r.written} UUIDs → ${r.path}`);
 }
 function toast(msg) {
@@ -168,6 +170,38 @@ class Handler(BaseHTTPRequestHandler):
     library: Path = None
     uuid_out: Path = None
     thumb_px: int = 400
+    port: int = 8765
+    # Per-run secret. The page embeds it; the JSON APIs require it in a custom
+    # header. A cross-site page can neither read the page (same-origin policy)
+    # nor send a custom header without a CORS preflight this server never
+    # answers, so it cannot read groups or overwrite the export file.
+    token: str = ""
+
+    def _host_ok(self) -> bool:
+        # DNS-rebinding guard: a rebound hostname arrives with its own Host
+        # header, so only accept the loopback names this server was started on.
+        host = (self.headers.get("Host") or "").strip().lower()
+        return host in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+
+    def _origin_ok(self) -> bool:
+        origin = self.headers.get("Origin")
+        if origin is None:               # same-origin GETs may omit it
+            return True
+        return origin.lower() in {f"http://127.0.0.1:{self.port}",
+                                  f"http://localhost:{self.port}"}
+
+    def _token_ok(self) -> bool:
+        got = self.headers.get("X-Snapsift-Token", "")
+        return bool(self.token) and hmac.compare_digest(got, self.token)
+
+    def _guard(self, need_token: bool) -> bool:
+        if not self._host_ok() or not self._origin_ok():
+            self._send(403, "forbidden")
+            return False
+        if need_token and not self._token_ok():
+            self._send(403, "forbidden")
+            return False
+        return True
 
     def log_message(self, *a):           # quiet console
         pass
@@ -183,8 +217,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if not self._guard(need_token=(u.path == "/api/groups")):
+            return
         if u.path == "/":
-            return self._send(200, PAGE)
+            return self._send(200, PAGE.replace("__SNAPSIFT_TOKEN__", self.token))
         if u.path == "/api/groups":
             return self._send(200, json.dumps(self.groups),
                               "application/json; charset=utf-8")
@@ -213,8 +249,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        if not self._guard(need_token=True):
+            return
         if u.path != "/api/export":
             return self._send(404, "not found")
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            return self._send(415, "expected application/json")
         length = int(self.headers.get("Content-Length", 0))
         payload = json.loads(self.rfile.read(length) or b"{}")
         # Fail-closed protection guard: a protected frame (favorite / edited /
@@ -277,6 +318,8 @@ def main():
     Handler.library  = args.library
     Handler.uuid_out = args.uuid_out
     Handler.thumb_px = args.thumb_px
+    Handler.port     = args.port
+    Handler.token    = secrets.token_urlsafe(32)
 
     ndel = sum(1 for g in Handler.groups for p in g["photos"]
                if not p["is_keeper"] and not p["protected"])
