@@ -80,3 +80,14 @@ public func exactDuplicateSuggestions(_ group: [Photo]) -> [Photo] {
     let keep = keeper(group)
     return group.filter { $0.uuid != keep.uuid && !$0.isProtected }
 }
+
+/// Digest for a two-file original (RAW+JPEG): both files' SHA-256 plus which
+/// one Photos treats as the original (`PHAsset.originalResourceChoice`). It can
+/// never equal a single file's digest, so a RAW+JPEG asset is never certified
+/// identical to a JPEG-only copy.
+public func compositeOriginalDigest(primary: String, alternate: String,
+                                    originalChoice: Int) -> String {
+    // Compared only for equality, so a structured string needs no second hash;
+    // its shape can never collide with a bare 64-hex-digit single-file digest.
+    "raw+jpeg|original=\(originalChoice)|primary=\(primary)|alternate=\(alternate)"
+}

@@ -95,4 +95,16 @@ func checkRatingsAndKeywords() {
     check(!carriesUniqueMetadata(candidate: LibraryMetadata(albumCount: 1, hasDescription: false),
                                  keeper: LibraryMetadata(albumCount: 1, hasDescription: false)),
           "keywords: sources without keywords behave exactly as before")
+
+    print("RAW+JPEG originals (macOS 27 originalResourceChoice)")
+    let jpeg = String(repeating: "a", count: 64), raw = String(repeating: "b", count: 64)
+    let d0 = compositeOriginalDigest(primary: jpeg, alternate: raw, originalChoice: 0)
+    check(d0 == compositeOriginalDigest(primary: jpeg, alternate: raw, originalChoice: 0),
+          "raw+jpeg: same files and same original choice ⇒ same digest")
+    check(d0 != compositeOriginalDigest(primary: jpeg, alternate: raw, originalChoice: 1),
+          "raw+jpeg: a different original choice ⇒ not identical")
+    check(d0 != compositeOriginalDigest(primary: raw, alternate: jpeg, originalChoice: 0),
+          "raw+jpeg: swapped files ⇒ not identical")
+    check(d0 != jpeg && d0 != raw,
+          "raw+jpeg: never equal to a single-file digest (no RAW lost to a JPEG-only copy)")
 }
