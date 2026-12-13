@@ -7,8 +7,10 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moves on and drops old Pythons from its toolcache.
+    runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.9", "3.12"]
     steps:
@@ -26,7 +28,7 @@ jobs:
         run: pytest -q
 
   swift:
-    runs-on: macos-14
+    runs-on: macos-15
     # The suite takes about a minute; without a limit a hung test holds the
     # runner for the six-hour default.
     timeout-minutes: 20
