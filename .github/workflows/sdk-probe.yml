@@ -10,22 +10,15 @@ jobs:
       - name: Toolchain
         run: |
           sw_vers; xcodebuild -version; swift --version
-      - name: Dump SDK API surface
+      - name: Targeted dump
         run: |
-          SDK=$(xcrun --sdk macosx --show-sdk-path); echo "SDK=$SDK"
-          F=$SDK/System/Library/Frameworks
-          echo "=== AI/ML-ish frameworks"; ls $F | grep -iE 'AI|ML|Model|Vision|Photo|Intelligen' || true
-          echo "=== PHAsset.h rating/original"; grep -nE -i 'rating|OriginalResource|originalResource' $F/Photos.framework/Headers/*.h || true
-          echo "=== Photos headers API_AVAILABLE(macos(27" ; grep -n -B2 -A2 'macos(27' $F/Photos.framework/Headers/*.h | head -200 || true
-          for m in Photos FoundationModels Vision CoreAI; do
-            for i in $F/$m.framework/Modules/$m.swiftmodule/arm64e-apple-macos.swiftinterface; do
-              [ -f "$i" ] || continue
-              echo "=== $m swiftinterface: macOS 27 decls"
-              grep -n -A3 -E 'macOS 27|macOS, introduced: 27' "$i" | head -400
-            done
-          done
-          echo "=== FoundationModels image-related"; grep -n -iE 'image|CGImage|Attachment|Prompt.*Image' $F/FoundationModels.framework/Modules/FoundationModels.swiftmodule/arm64e-apple-macos.swiftinterface | head -80 || true
-          echo "=== CoreAI frameworks list"; ls -d $F/*AI* 2>/dev/null
-          for d in $F/*AI*.framework; do n=$(basename $d .framework); i=$d/Modules/$n.swiftmodule/arm64e-apple-macos.swiftinterface; [ -f "$i" ] && { echo "=== $n top-level public decls"; grep -nE '^(@[^ ]+ )*public (final )?(class|struct|enum|protocol|actor|func) ' "$i" | head -120; }; done
-          echo "=== Vision feature print revisions"; grep -nE 'Revision|revision[0-9]' $F/Vision.framework/Headers/VNGenerateImageFeaturePrintRequest.h || true
-          grep -n -iE 'FeaturePrint|ImageEmbedding|Embedding' $F/Vision.framework/Modules/Vision.swiftmodule/arm64e-apple-macos.swiftinterface | head -60 || true
+          SDK=$(xcrun --sdk macosx --show-sdk-path); F=$SDK/System/Library/Frameworks
+          si() { echo $F/$1.framework/Modules/$1.swiftmodule/arm64e-apple-macos.swiftinterface; }
+          echo "@@@ PHAssetExtendedMetadata.h"; sed -n '1,200p' $F/Photos.framework/Headers/PHAssetExtendedMetadata.h
+          echo "@@@ Photos swift: ExtendedMetadata/keywords"; grep -n -iE 'extendedMetadata|keyword|ExtendedMetadata' $(si Photos) | head -40
+          echo "@@@ FoundationModels image/attachment"; grep -n -iE 'image|attachment|Transcript\.Image|CGImage' $(si FoundationModels) | head -80
+          echo "@@@ _Vision_FoundationModels"; ls $F/_Vision_FoundationModels.framework/Modules/*.swiftmodule 2>/dev/null; f=$(ls $F/_Vision_FoundationModels.framework/Modules/*.swiftmodule/arm64e-apple-macos.swiftinterface 2>/dev/null); [ -n "$f" ] && grep -nE 'public' $f | head -60
+          echo "@@@ Vision feature print"; grep -n -iE 'revision' $F/Vision.framework/Headers/VNGenerateImageFeaturePrintRequest.h; grep -n -iE 'FeaturePrint' $(si Vision) | grep -iE 'revision|27' | head -30
+          echo "@@@ CoreAI top decls"; grep -nE '^(@[^ ]+ )*public (final )?(class|struct|enum|protocol|actor) ' $(si CoreAI) | head -60
+          echo "@@@ LanguageModelSession respond signatures"; grep -nE 'func respond|func streamResponse' $(si FoundationModels) | head -30
+          echo "@@@ Prompt / PromptRepresentable image"; grep -n -E 'struct Prompt|PromptRepresentable|ImagePrompt|Image\b' $(si FoundationModels) | head -40
