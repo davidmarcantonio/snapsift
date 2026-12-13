@@ -27,7 +27,8 @@ enum PhotoLibraryScanRules {
                              edited: p.edited, isDocument: p.isDocument,
                              sharpness: p.sharpness, originalCamera: p.originalCamera,
                              documentEvalDegraded: p.documentEvalDegraded,
-                             editedUndetermined: p.editedUndetermined)
+                             editedUndetermined: p.editedUndetermined,
+                             rating: p.rating)
             }
         }
     }
@@ -48,15 +49,18 @@ enum PhotoLibraryScanRules {
     /// the face pass can only re-pick the keeper — never resurrect a deleted
     /// signal or change WHICH frames are deletable.
     private struct FaceRankKey: Comparable {
-        let favorite: Int, face: Int, core: RankKey
+        let favorite: Int, rating: Int, face: Int, core: RankKey
         static func < (a: FaceRankKey, b: FaceRankKey) -> Bool {
             if a.favorite != b.favorite { return a.favorite < b.favorite }
+            // A star rating is the user's choice; it outranks the automatic face score.
+            if a.rating != b.rating { return a.rating < b.rating }
             if a.face != b.face { return a.face < b.face }
             return a.core < b.core   // quality, original-camera, sharpness, uti, size, take
         }
     }
     private static func faceRankKey(_ p: Photo, scores: [String: Double]) -> FaceRankKey {
         FaceRankKey(favorite: p.favorite ? 1 : 0,
+                    rating: p.rating,
                     face: Int(((scores[p.uuid] ?? 0) * 100).rounded()),
                     core: rankKey(p))
     }

@@ -381,6 +381,7 @@ private struct GroupPreCommitRow: View {
     private func keeperWhyLabel(_ reason: KeeperReason) -> String {
         switch reason {
         case .favorite:       return t.keeperWhyFavorite()
+        case .rating:         return t.keeperWhyRating()
         case .quality:        return t.keeperWhyQuality()
         case .originalCamera: return t.keeperWhyOriginalCamera()
         case .sharpness:      return t.keeperWhySharpness()

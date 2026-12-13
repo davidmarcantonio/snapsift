@@ -95,7 +95,7 @@ def rank(p: dict) -> tuple:
     """Sort key for 'most worth keeping' — higher is better. Mirrors the Swift
     `Keeper.rankKey` EXACTLY so the CLI and the app never disagree on the keeper.
 
-    Order, highest first: favorite, Apple quality (quantised), original-camera,
+    Order, highest first: favorite, star rating (0-5), Apple quality (quantised), original-camera,
     sharpness (quantised), UTI priority, file size, earliest take.
 
     original_camera sits above sharpness/format/size: a genuine camera capture
@@ -106,6 +106,7 @@ def rank(p: dict) -> tuple:
     """
     return (
         1 if p.get("favorite") else 0,
+        _rating(p),
         quality_bucket(p.get("quality") or 0.0),
         1 if p.get("original_camera") else 0,
         quality_bucket(p.get("sharpness") or 0.0),
@@ -115,12 +116,22 @@ def rank(p: dict) -> tuple:
     )
 
 
+def _rating(p: dict) -> int:
+    """Photos star rating, 0 (unset) to 5. Mirrors Swift `Photo.rating`;
+    scan.py does not read it yet, so groups.json without it counts as unrated."""
+    try:
+        return min(max(int(p.get("rating") or 0), 0), 5)
+    except (TypeError, ValueError):
+        return 0
+
+
 def is_protected(p: dict) -> bool:
     """A frame a human likely wants to keep regardless of keeper choice: a
-    favorite, an edited frame, or a document/scan. Protected frames are NEVER
+    favorite, a rated frame, an edited frame, or a document/scan. Protected frames are NEVER
     deleted. Mirrors Swift `Photo.isProtected`. Over-protection is the safe
     direction — the #1 rule is to never mark a frame a human likely wants."""
-    return bool(p.get("favorite") or p.get("edited") or p.get("is_document"))
+    return bool(p.get("favorite") or _rating(p) > 0
+                or p.get("edited") or p.get("is_document"))
 
 
 def keeper(group: list[dict]) -> dict:

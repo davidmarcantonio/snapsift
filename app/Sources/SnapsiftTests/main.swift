@@ -2701,6 +2701,7 @@ func checkCommitOrchestration() async {
 // its own in-memory store and removes it again.
 await LookAlikeScanner.usePersistentStore(nil)
 await checkScanResultStore()
+checkRatingsAndKeywords()
 await checkCommitOrchestration()
 await checkExactDuplicatePass()
 await checkImageProviderSeam()

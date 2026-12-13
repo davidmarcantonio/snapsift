@@ -1,0 +1,98 @@
+import Foundation
+import SnapsiftCore
+
+private func rp(_ pk: Int, _ takenAt: Double, quality: Double = 0, fav: Bool = false,
+                rating: Int = 0) -> Photo {
+    Photo(uuid: "U\(pk)", filename: "IMG_\(pk).heic", takenAt: takenAt,
+          width: 4032, height: 3024, size: 2_000_000, uti: "public.heic",
+          favorite: fav, quality: quality, rating: rating)
+}
+
+func checkRatingsAndKeywords() {
+    print("Photos star ratings (macOS 27)")
+
+    // Protection: any rating is a curation act.
+    check(rp(1, 0, rating: 1).isProtected && !rp(1, 0).isProtected,
+          "rating: any star protects, unrated does not")
+    check(!rp(1, 0, rating: 3).isDeletable, "rating: a rated frame is never deletable")
+    // The favorite is the keeper, so the rated frame is a non-keeper here.
+    let group = [rp(1, 0, fav: true), rp(2, 1, rating: 2), rp(3, 2)]
+    check(Set(deletions(group).map(\.uuid)) == ["U3"],
+          "rating: deletions skip a rated non-keeper")
+
+    // Ranking: favorite > rating > quality.
+    let rated = rp(1, 0, quality: 0.1, rating: 4)
+    let better = rp(2, 1, quality: 0.95)
+    check(keeper([better, rated]).uuid == "U1", "rating: a rated frame beats higher Apple quality")
+    check(keeperReason(photos: [better, rated], keeperID: "U1") == .rating,
+          "rating: keeper reason names the rating")
+    check(keeper([rp(1, 0, rating: 5), rp(2, 1, fav: true)]).uuid == "U2",
+          "rating: the favorite star still outranks five stars")
+    check(keeper([rp(1, 0, rating: 2), rp(2, 1, rating: 5)]).uuid == "U2",
+          "rating: more stars win")
+    check(keeperReason(photos: [rp(1, 0, quality: 0.9, rating: 3), rp(2, 1, rating: 3)],
+                       keeperID: "U1") == .quality,
+          "rating: equal ratings decide nothing, the next signal is named")
+
+    // Clamping and backward-compatible decoding.
+    check(rp(1, 0, rating: 9).rating == 5 && rp(1, 0, rating: -2).rating == 0,
+          "rating: out-of-range values clamp to 0…5")
+    do {
+        let old = #"{"uuid":"U1","filename":"a","takenAt":0,"width":1,"height":1,"size":1,"uti":"public.heic"}"#
+        let p = try JSONDecoder().decode(Photo.self, from: Data(old.utf8))
+        let roundTrip = try JSONDecoder().decode(Photo.self,
+                                                 from: try JSONEncoder().encode(rp(1, 0, rating: 3)))
+        check(p.rating == 0 && roundTrip.rating == 3,
+              "rating: old snapshots decode as unrated; new ones round-trip")
+    } catch {
+        check(false, "rating: snapshot decoding (\(error))")
+    }
+    check(rp(1, 0).with(rating: 2).rating == 2 && rp(1, 0, rating: 2).with(favorite: true).rating == 2,
+          "rating: with() sets and preserves the rating")
+
+    // Commit-time live re-check: rated since the scan ⇒ newly protected.
+    do {
+        let keep = rp(1, 0, quality: 0.9), dupe = rp(2, 1)
+        let state = CommitGroupState(index: 0, photos: [keep, dupe], keeperID: "U1",
+                                     rejected: ["U2"], includeProtected: false)
+        let d = commitSweepDecision(groups: [state],
+                                    live: LiveCommitFacts(resolved: ["U1", "U2"],
+                                                          favoriteNow: ["U2": false],
+                                                          editedNow: ["U2": false],
+                                                          ratingNow: ["U2": 3]))
+        check(d.deleteIDs.isEmpty, "rating: a frame rated after the scan is not deleted")
+        check(d.swept.count == 1 && d.swept[0].reason == .newlyProtected && d.swept[0].liveRating == 3,
+              "rating: it is reported as newly protected with its live rating")
+        let unknownEdit = commitSweepDecision(groups: [state],
+                                              live: LiveCommitFacts(resolved: ["U1", "U2"],
+                                                                    favoriteNow: ["U2": false],
+                                                                    ratingNow: ["U2": 1]))
+        check(unknownEdit.deleteIDs.isEmpty && unknownEdit.swept.first?.reason == .newlyProtected,
+              "rating: a live rating protects even when the edit state is unknown")
+        let unrated = commitSweepDecision(groups: [state],
+                                          live: LiveCommitFacts(resolved: ["U1", "U2"],
+                                                                favoriteNow: ["U2": false],
+                                                                editedNow: ["U2": false],
+                                                                ratingNow: ["U2": 0]))
+        check(unrated.deleteIDs == ["U2"], "rating: still unrated at commit → the mark commits")
+    }
+
+    print("Photos keywords on exact copies (macOS 27)")
+    let keeperMeta = LibraryMetadata(albumCount: 1, hasDescription: false, keywords: ["trip"])
+    func meta(_ kw: Set<String>?, unreadable: Bool = false) -> LibraryMetadata {
+        LibraryMetadata(albumCount: 1, hasDescription: false, keywords: kw, keywordsUnreadable: unreadable)
+    }
+    check(!carriesUniqueMetadata(candidate: meta(["trip"]), keeper: keeperMeta),
+          "keywords: same keywords carry nothing extra")
+    check(!carriesUniqueMetadata(candidate: meta([]), keeper: keeperMeta),
+          "keywords: fewer keywords carry nothing extra")
+    check(carriesUniqueMetadata(candidate: meta(["trip", "mom"]), keeper: keeperMeta)
+          && knownToCarryUniqueMetadata(candidate: meta(["trip", "mom"]), keeper: keeperMeta),
+          "keywords: a keyword the keeper lacks is known unique metadata")
+    check(carriesUniqueMetadata(candidate: meta(nil, unreadable: true), keeper: keeperMeta)
+          && !meta(nil, unreadable: true).isFullyDetermined,
+          "keywords: unreadable keywords ⇒ withheld and undetermined")
+    check(!carriesUniqueMetadata(candidate: LibraryMetadata(albumCount: 1, hasDescription: false),
+                                 keeper: LibraryMetadata(albumCount: 1, hasDescription: false)),
+          "keywords: sources without keywords behave exactly as before")
+}

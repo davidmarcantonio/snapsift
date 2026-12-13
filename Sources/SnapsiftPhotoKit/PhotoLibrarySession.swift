@@ -808,7 +808,8 @@ public final class PhotoLibrarySession {
                      // the wedge-proof per-asset PhotoKit fallback.
                      edited: sidecarTrusted ? (e?.edited ?? false) : false,
                      originalCamera: PhotoKitFlags.originalCamera(asset),
-                     editedUndetermined: !sidecarTrusted)
+                     editedUndetermined: !sidecarTrusted,
+                     rating: asset.rating.rawValue)
     }
 
     /// Fill the per-frame flags that are too expensive for the whole library —
@@ -896,7 +897,8 @@ public final class PhotoLibrarySession {
                       // The fallback only reports what it could DETERMINE, so a
                       // missing entry is not "not edited" — it is "we don't
                       // know", which is a protection, not a permission.
-                      editedUndetermined: needEditedFallback ? (edits[p.uuid] == nil) : false)
+                      editedUndetermined: needEditedFallback ? (edits[p.uuid] == nil) : false,
+                      rating: p.rating)
             }
         }
     }
@@ -1920,7 +1922,8 @@ public final class PhotoLibrarySession {
         }
 
         let restored = snap.restored(liveFavorites: map.mapValues(\.isFavorite),
-                                     editedNow: editedNowByID, tokenCurrent: tokenCurrent)
+                                     editedNow: editedNowByID, tokenCurrent: tokenCurrent,
+                                     liveRatings: map.mapValues { $0.rating.rawValue })
         guard applyRestoredSnapshot(snap, restored: restored, assetsByID: map,
                                     albums: albums, tokenCurrent: tokenCurrent) else { return false }
         if !quiet {
@@ -2195,7 +2198,8 @@ public final class PhotoLibrarySession {
         func merged(_ p: Photo) -> Photo {
             guard let s = byID[p.uuid] else { return p }
             return p.with(favorite: p.favorite || s.favorite, edited: p.edited || s.edited,
-                          editedUndetermined: p.editedUndetermined || s.editedUndetermined)
+                          editedUndetermined: p.editedUndetermined || s.editedUndetermined,
+                          rating: max(p.rating, s.rating))
         }
         let updated = categories.map { c -> CategoryBucket in
             let photos = c.photos.map(merged)

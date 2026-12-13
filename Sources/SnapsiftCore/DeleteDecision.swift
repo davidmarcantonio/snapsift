@@ -405,15 +405,20 @@ public struct LiveCommitFacts {
     public let resolved: Set<String>
     /// uuid → live favorite flag (a free prefetched PHAsset property).
     public let favoriteNow: [String: Bool]
+    /// uuid → live star rating (`PHAsset.rating`, 0 = unset). A frame rated
+    /// since the scan is newly protected, exactly like a newly favorited one.
+    public let ratingNow: [String: Int]
     /// uuid → live edited flag, for the frames the re-check could DETERMINE.
     /// A MISSING key means undetermined — the protective direction.
     public let editedNow: [String: Bool]
 
     public init(resolved: Set<String>,
                 favoriteNow: [String: Bool] = [:],
-                editedNow: [String: Bool] = [:]) {
+                editedNow: [String: Bool] = [:],
+                ratingNow: [String: Int] = [:]) {
         self.resolved = resolved
         self.favoriteNow = favoriteNow
+        self.ratingNow = ratingNow
         self.editedNow = editedNow
     }
 }
@@ -434,6 +439,9 @@ public struct SweptFrame: Equatable {
     /// Live flags, meaningful for `.newlyProtected`.
     public let favorite: Bool
     public let edited: Bool
+    /// Live star rating (0 = unset), meaningful for `.newlyProtected`.
+    var rating: Int = 0
+    public var liveRating: Int { rating }
 }
 
 /// Why a whole group was pulled out of the commit. Both answers mean the same
@@ -552,18 +560,21 @@ public func commitSweepDecision(groups: [CommitGroupState],
                 continue
             }
             let fav = live.favoriteNow[p.uuid] ?? p.favorite
+            let rating = live.ratingNow[p.uuid] ?? p.rating
+            // Favorite or any star rating: the user curated this frame.
+            let curated = fav || rating > 0
             if let editedLive = live.editedNow[p.uuid] {
-                if fav || editedLive {
+                if curated || editedLive {
                     swept.append(SweptFrame(uuid: p.uuid, groupIndex: g.index,
                                             reason: .newlyProtected,
-                                            favorite: fav, edited: editedLive))
+                                            favorite: fav, edited: editedLive, rating: rating))
                 } else {
                     deleteIDs.append(p.uuid)
                 }
-            } else if fav {
+            } else if curated {
                 swept.append(SweptFrame(uuid: p.uuid, groupIndex: g.index,
                                         reason: .newlyProtected,
-                                        favorite: true, edited: false))
+                                        favorite: fav, edited: false, rating: rating))
             } else {
                 swept.append(SweptFrame(uuid: p.uuid, groupIndex: g.index,
                                         reason: .undetermined, favorite: false, edited: false))
@@ -621,13 +632,31 @@ public struct LibraryMetadata: Equatable {
     public let albumCount: Int?
     /// Whether the asset carries a user-entered caption / title / description.
     public let hasDescription: Bool?
+    /// The asset's Photos keywords (macOS/iOS 27 `extendedMetadata.keywords`).
+    /// nil when the source has no keywords at all (folders, older probes):
+    /// keywords then play no part, exactly as before they could be read.
+    public let keywords: Set<String>?
+    /// The source supports keywords but could not read them for this asset.
+    /// Unknown ⇒ protected: such a copy counts as carrying unique metadata.
+    public let keywordsUnreadable: Bool
 
-    public init(albumCount: Int? = nil, hasDescription: Bool? = nil) {
+    public init(albumCount: Int? = nil, hasDescription: Bool? = nil,
+                keywords: Set<String>? = nil, keywordsUnreadable: Bool = false) {
         self.albumCount = albumCount
         self.hasDescription = hasDescription
+        self.keywords = keywords
+        self.keywordsUnreadable = keywordsUnreadable
     }
 
-    public var isFullyDetermined: Bool { albumCount != nil && hasDescription != nil }
+    public var isFullyDetermined: Bool {
+        albumCount != nil && hasDescription != nil && !keywordsUnreadable
+    }
+
+    /// The candidate has a keyword the keeper lacks (both sets read).
+    func hasKeywordsBeyond(_ keeper: LibraryMetadata) -> Bool {
+        guard let mine = keywords, let theirs = keeper.keywords else { return false }
+        return !mine.isSubset(of: theirs)
+    }
 }
 
 /// Two byte-identical files are interchangeable AS PIXELS. They are not
@@ -643,8 +672,10 @@ public func carriesUniqueMetadata(candidate: LibraryMetadata,
     guard let cAlbums = candidate.albumCount, let kAlbums = keeper.albumCount,
           let cDesc = candidate.hasDescription, let kDesc = keeper.hasDescription
     else { return true }   // undetermined ⇒ treat as carrying
+    if candidate.keywordsUnreadable { return true }
     if cAlbums > kAlbums { return true }
     if cDesc && !kDesc { return true }
+    if candidate.hasKeywordsBeyond(keeper) { return true }
     return false
 }
 
@@ -661,6 +692,7 @@ public func knownToCarryUniqueMetadata(candidate: LibraryMetadata,
     if let cAlbums = candidate.albumCount, let kAlbums = keeper.albumCount,
        cAlbums > kAlbums { return true }
     if candidate.hasDescription == true && keeper.hasDescription != true { return true }
+    if candidate.hasKeywordsBeyond(keeper) { return true }
     return false
 }
 
