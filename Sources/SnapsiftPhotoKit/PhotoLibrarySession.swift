@@ -784,7 +784,7 @@ public final class PhotoLibrarySession {
                 return await PhotoKitSyncLane.call {
                     let resources = PHAssetResource.assetResources(for: asset)
                     let primary = resources.first { $0.type == .photo || $0.type == .video }
-                    return PhotoLibraryAssetMetadata(filename: primary?.originalFilename ?? "",
+                    return PhotoLibraryAssetMetadata(filename: primary?.filename ?? primary?.originalFilename ?? "",
                                                      uti: primary?.uniformTypeIdentifier ?? "")
                 }
             }, progress: { done, total in self.progress = .verifying(done, total) })

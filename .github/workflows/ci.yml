@@ -42,9 +42,6 @@ jobs:
         working-directory: app
       - name: Run Core tests
         run: swift run SnapsiftTests
-        env:
-          # See main.swift: the fake-PHAsset group segfaults on macos-15.
-          SNAPSIFT_SKIP_PHOTOKIT_FAKES: "1"
         working-directory: app
       - name: Build shared libraries for iOS
         run: ./scripts/build-ios-libraries.sh

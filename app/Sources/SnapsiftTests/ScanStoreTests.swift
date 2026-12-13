@@ -22,7 +22,7 @@ private final class VersionedFake: VersionedImageProvider, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }; return _versions[itemIdentifier]
     }
     func image(for itemIdentifier: String, profile: ImageRequestProfile) async -> CGImage? {
-        lock.lock(); _requests[itemIdentifier, default: 0] += 1; lock.unlock()
+        lock.withLock { _requests[itemIdentifier, default: 0] += 1 }
         return images[itemIdentifier]
     }
 }
@@ -35,7 +35,7 @@ private final class PlainFake: ImageProvider, @unchecked Sendable {
     init(_ images: [String: CGImage]) { self.images = images; itemIdentifiers = Set(images.keys) }
     var requests: [String: Int] { lock.lock(); defer { lock.unlock() }; return _requests }
     func image(for itemIdentifier: String, profile: ImageRequestProfile) async -> CGImage? {
-        lock.lock(); _requests[itemIdentifier, default: 0] += 1; lock.unlock()
+        lock.withLock { _requests[itemIdentifier, default: 0] += 1 }
         return images[itemIdentifier]
     }
 }
