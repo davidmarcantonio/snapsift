@@ -273,3 +273,54 @@ private func multiIndexLabels(_ keys: [UInt64], maxDistance: Int) -> [Int] {
     }}}}}
     return parent.map { Int($0) }
 }
+
+// MARK: - Oversized-cluster refinement
+
+/// Split candidate clusters that are too big to confirm, instead of dropping them.
+///
+/// A stage-1 dHash cluster above `maxCluster` is usually transitive chaining:
+/// screenshots, documents and dark frames sit a few bits apart, and union-find
+/// links them into one blob. Dropping the blob also drops the real duplicates
+/// inside it (fifteen saves of one screenshot). Each oversized cluster is
+/// re-grouped at a tighter Hamming distance, stepping down by `step` until every
+/// piece fits or the distance reaches 0. Pieces that are still too big at
+/// distance 0 share one exact hash (solid colours, black frames); those stay
+/// skipped and are counted, as before.
+///
+/// Clusters already within `maxCluster` pass through unchanged and in order;
+/// refined pieces follow the clusters they came from.
+public func refineOversizedClusters<P>(_ clusters: [[(UInt64, P)]],
+                                       startDistance: Int,
+                                       maxCluster: Int,
+                                       step: Int = 2) -> (kept: [[P]], skipped: Int) {
+    precondition(step > 0, "step must be positive")
+    var kept: [[P]] = []
+    var skipped = 0
+    for cluster in clusters {
+        if cluster.count <= maxCluster {
+            kept.append(cluster.map { $0.1 })
+            continue
+        }
+        var pending: [[(UInt64, P)]] = [cluster]
+        var distance = startDistance - step
+        while !pending.isEmpty {
+            let d = max(distance, 0)
+            var next: [[(UInt64, P)]] = []
+            for blob in pending {
+                // Re-group with hashes attached, so a piece can be split again.
+                for piece in groupByHash(blob.map { ($0.0, $0) }, maxDistance: d) {
+                    if piece.count <= maxCluster {
+                        kept.append(piece.map { $0.1 })
+                    } else if d == 0 {
+                        skipped += 1
+                    } else {
+                        next.append(piece)
+                    }
+                }
+            }
+            pending = next
+            distance -= step
+        }
+    }
+    return (kept, skipped)
+}

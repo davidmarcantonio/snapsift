@@ -78,15 +78,19 @@ public enum LookAlikeScanner {
             progress(.hashing(done, total),
                      total > 0 ? 0.6 * Double(done) / Double(total) : nil)
         }
-        let candidates = groupByHash(hashes.map { ($0.value, $0.key) }, maxDistance: dHashDistance)
+        let candidates = groupByHash(hashes.map { ($0.value, ($0.value, $0.key)) },
+                                     maxDistance: dHashDistance)
 
         // Stage 2 — confirm each candidate with neural feature-print distance.
 
-        // Oversized dHash clusters are collision noise (solid colours, screenshots
-        // all colliding); confirming them is the O(n²) + thousands-of-fetches
-        // freeze. Drop them up front.
-        let surviving = candidates.filter { $0.count <= maxCluster }
-        let skipped = candidates.count - surviving.count
+        // Oversized dHash clusters are mostly transitive chaining (screenshots,
+        // documents, dark frames a few bits apart); confirming one whole is the
+        // O(n²) + thousands-of-fetches freeze. Re-split them at tighter distances
+        // so the real duplicates inside still get confirmed; only pieces that
+        // stay oversized at distance 0 (one exact hash: solid colours) are
+        // skipped.
+        let (surviving, skipped) = refineOversizedClusters(
+            candidates, startDistance: dHashDistance, maxCluster: maxCluster)
 
         // Compute every surviving member's feature print ONCE, across the whole
         // workload with bounded concurrency — this saturates the cores instead of
