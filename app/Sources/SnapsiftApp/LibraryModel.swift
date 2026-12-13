@@ -30,6 +30,12 @@ final class LibraryModel: ObservableObject {
             albumTitles: AlbumWriter.titles(L10n(Language.detect())),
             enrichment: MacPhotoLibraryEnrichment())
         session.onChange = { [weak self] in self?.objectWillChange.send() }
+        // Optional Core AI CLIP model for the same-moment, different-shape pass;
+        // absent model ⇒ nil ⇒ the pass is skipped.
+        Task { [weak self] in
+            let embedder = await ClipEmbedder.loadIfInstalled()
+            self?.session.momentEmbedder = embedder
+        }
     }
 
     private func configure(_ t: L10n) {

@@ -27,6 +27,11 @@ let package = Package(
         // declares only .macOS(.v12)), so it is attached to SnapsiftApp alone,
         // never to the root libraries.
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0"),
+        // Apple's Core AI model runtime (macOS 27): CoreAIEmbeddings runs the
+        // optional CLIP model for the same-moment, different-shape pass.
+        // BSD-3-Clause. Pinned to a reviewed commit.
+        .package(url: "https://github.com/apple/coreai-models",
+                 revision: "505a54a4f578ad91c98be20f0570266178692d77"),
     ],
     targets: [
         // SwiftUI app over the same engine: PhotoKit enumeration + thumbnails +
@@ -41,6 +46,7 @@ let package = Package(
             .product(name: "Signet", package: "signet"),
             // Sparkle and its call sites are macOS-only.
             .product(name: "Sparkle", package: "Sparkle", condition: .when(platforms: [.macOS])),
+            .product(name: "CoreAIEmbeddings", package: "coreai-models"),
         ]),
         .executableTarget(name: "SnapsiftTests", dependencies: [
             .product(name: "SnapsiftCore", package: "snapsift"),

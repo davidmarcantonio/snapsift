@@ -108,3 +108,32 @@ func checkRatingsAndKeywords() {
     check(d0 != jpeg && d0 != raw,
           "raw+jpeg: never equal to a single-file digest (no RAW lost to a JPEG-only copy)")
 }
+
+func checkMomentShapes() {
+    print("Same moment, different shape (Core AI pass)")
+    func m(_ id: String, _ t: Double, _ w: Int, _ h: Int) -> MomentItem {
+        MomentItem(id: id, takenAt: t, width: w, height: h)
+    }
+    // 4:3 and 16:9 saves of one shot, half a second apart.
+    let pair = momentShapeCandidates([m("a", 10, 4032, 3024), m("b", 10.4, 3840, 2160)])
+    check(pair == [["a", "b"]], "moment: a 4:3 and a 16:9 capture of one moment are a candidate")
+    // Same shape is the burst/dHash pass's job, not this one.
+    check(momentShapeCandidates([m("a", 10, 4032, 3024), m("b", 10.4, 4032, 3024)]).isEmpty,
+          "moment: same-shape frames are left to the burst pass")
+    // A rotated copy is the same shape.
+    check(momentShapeCandidates([m("a", 10, 4032, 3024), m("b", 10.2, 3024, 4032)]).isEmpty,
+          "moment: rotation does not count as a different shape")
+    // Too far apart.
+    check(momentShapeCandidates([m("a", 10, 4032, 3024), m("b", 12.5, 3840, 2160)]).isEmpty,
+          "moment: captures seconds apart are not one moment")
+    // A long run is a burst, not a pair.
+    let burst = (0..<8).map { m("f\($0)", 10 + Double($0) * 0.2, $0 == 3 ? 3840 : 4032, $0 == 3 ? 2160 : 3024) }
+    check(momentShapeCandidates(burst).isEmpty, "moment: runs longer than six are skipped")
+    // Zero-sized assets are ignored.
+    check(momentShapeCandidates([m("a", 10, 0, 0), m("b", 10.1, 3840, 2160)]).isEmpty,
+          "moment: assets without pixel sizes are ignored")
+
+    check(cosineSimilarity([1, 0], [1, 0]) == 1 && cosineSimilarity([1, 0], [0, 1]) == 0
+          && cosineSimilarity([1], [1, 0]) == nil && cosineSimilarity([0, 0], [1, 0]) == nil,
+          "moment: cosine similarity basics")
+}

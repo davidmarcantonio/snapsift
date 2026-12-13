@@ -96,6 +96,33 @@ First-launch notes:
   Mac is using (a copied library left in `~/Pictures` reads plausibly and
   answers everything months out of date, so snapsift refuses to trust it).
 
+## macOS 27 features (this fork)
+
+- **Star ratings protect.** Any Photos star rating (`PHAsset.rating`) protects
+  a frame like a favorite, ranks keepers right after the favorite star, and is
+  re-checked live before anything is deleted.
+- **Keywords are compared on exact copies.** A byte-identical copy carrying a
+  keyword its keeper lacks (`extendedMetadata.keywords`) is held back as
+  carrying unique metadata.
+- **RAW+JPEG exact duplicates.** Both files are hashed and bound to
+  `originalResourceChoice`; two RAW+JPEG assets match only when both files and
+  the chosen original match.
+- **On-device language model.** Smart search and set names use Foundation
+  Models; the `apfel` binary is no longer used.
+- **Persistent scan cache** and **re-split oversized look-alike clusters**.
+- **Same moment, different shape (optional, Core AI).** With a CLIP model
+  installed, captures of one moment saved in different shapes (4:3 and 16:9,
+  dated crops) are grouped for review. They are never pre-marked. Install the
+  model once with Apple's export recipe:
+
+  ```bash
+  git clone https://github.com/apple/coreai-models && cd coreai-models
+  uv run coreai.embedding.export clip-vit-b32 --compute-precision float16 \
+      --output-dir ~/Library/Application\ Support/snapsift/models
+  ```
+
+  `SNAPSIFT_NO_CLIP=1` turns it off; without the model the pass is skipped.
+
 ## How it works (the engine)
 
 Five small tools. The core (scan/pick/delete) has **zero dependencies** beyond

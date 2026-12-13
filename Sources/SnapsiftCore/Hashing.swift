@@ -324,3 +324,64 @@ public func refineOversizedClusters<P>(_ clusters: [[(UInt64, P)]],
     }
     return (kept, skipped)
 }
+
+// MARK: - Same-moment, different-shape candidates
+
+/// One capture's identity, time and pixel shape.
+public struct MomentItem: Sendable, Equatable {
+    public let id: String
+    public let takenAt: Double
+    public let width: Int
+    public let height: Int
+    public init(id: String, takenAt: Double, width: Int, height: Int) {
+        self.id = id; self.takenAt = takenAt; self.width = width; self.height = height
+    }
+    /// Long side over short side, in hundredths: orientation-independent, so a
+    /// rotated copy is the SAME shape and a 4:3 vs 16:9 save is not.
+    var shapeKey: Int {
+        let lo = min(width, height), hi = max(width, height)
+        guard lo > 0 else { return 0 }
+        return Int((Double(hi) / Double(lo) * 100).rounded())
+    }
+}
+
+/// Groups of captures made within `window` seconds of each other that come in
+/// at least two different shapes — a 4:3 and a 16:9 save of one moment, or an
+/// exported crop dated like its original. dHash and burst clustering compare
+/// only same-size frames, so these never reach them. Runs of more than
+/// `maxGroup` captures are a burst, not a pair, and are left alone. Only the
+/// members that make the group mixed matter, but every member is returned so
+/// the confirmation step can judge them all.
+public func momentShapeCandidates(_ items: [MomentItem], window: Double = 1.0,
+                                  maxGroup: Int = 6) -> [[String]] {
+    let sorted = items.filter { $0.width > 0 && $0.height > 0 }
+        .sorted { ($0.takenAt, $0.id) < ($1.takenAt, $1.id) }
+    var out: [[String]] = []
+    var run: [MomentItem] = []
+    func flush() {
+        if run.count >= 2, run.count <= maxGroup, Set(run.map(\.shapeKey)).count >= 2 {
+            out.append(run.map(\.id))
+        }
+        run = []
+    }
+    for item in sorted {
+        if let first = run.first, let last = run.last,
+           item.takenAt - last.takenAt <= window, item.takenAt - first.takenAt <= 2 * window {
+            run.append(item)
+        } else {
+            flush()
+            run = [item]
+        }
+    }
+    flush()
+    return out
+}
+
+/// Cosine similarity of two vectors; nil when lengths differ or either is zero.
+public func cosineSimilarity(_ a: [Float], _ b: [Float]) -> Float? {
+    guard a.count == b.count, !a.isEmpty else { return nil }
+    var dot: Float = 0, na: Float = 0, nb: Float = 0
+    for i in a.indices { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
+    guard na > 0, nb > 0 else { return nil }
+    return dot / (na.squareRoot() * nb.squareRoot())
+}

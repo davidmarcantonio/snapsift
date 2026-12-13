@@ -38,6 +38,10 @@ public final class PhotoLibrarySession {
     private let snapshotStore: ScanSnapshotStore
     private let enrichmentPort: (any PhotoLibraryEnrichmentPort)?
     let descriptionSource: (@Sendable ([String]) async -> [String: Bool]?)?
+    /// Semantic image embedder for the same-moment, different-shape pass
+    /// (macOS 27, Core AI). nil skips that pass; the look-alike scan is
+    /// otherwise unchanged.
+    public var momentEmbedder: (any ImageEmbedder)?
     private var albumTitles: PhotoLibraryAlbumTitles
     private var namingLanguage = "en-US"
     private var fallbackSetName = "Similar set"
@@ -784,7 +788,7 @@ public final class PhotoLibrarySession {
                 return await PhotoKitSyncLane.call {
                     let resources = PHAssetResource.assetResources(for: asset)
                     let primary = resources.first { $0.type == .photo || $0.type == .video }
-                    return PhotoLibraryAssetMetadata(filename: primary?.filename ?? primary?.originalFilename ?? "",
+                    return PhotoLibraryAssetMetadata(filename: primary?.filename ?? "",
                                                      uti: primary?.uniformTypeIdentifier ?? "")
                 }
             }, progress: { done, total in self.progress = .verifying(done, total) })
@@ -953,13 +957,33 @@ public final class PhotoLibrarySession {
         await loadEnrichmentIfNeeded(assets: assets)
         if await bailIfCancelled() { return }
 
-        let idGroups = await ScanMode.lookAlikes.scan(itemIdentifiers: assets.map(\.localIdentifier), provider: imageProvider) { [weak self] msg, frac in
+        var idGroups = await ScanMode.lookAlikes.scan(itemIdentifiers: assets.map(\.localIdentifier), provider: imageProvider) { [weak self] msg, frac in
             Task { @MainActor in
                 self?.progress = PhotoLibraryProgress(msg)
                 if let frac { self?.progressFraction = 0.05 + 0.65 * frac }
             }
         }
         if await bailIfCancelled() { return }
+
+        // Same moment, different shape (4:3 + 16:9 saves, dated crops): only
+        // with an embedder. Review-only — differing sizes never pass the exact
+        // precheck, so nothing here is pre-marked.
+        if let embedder = momentEmbedder {
+            let grouped = Set(idGroups.flatMap { $0 })
+            // Undated assets are skipped: they would all share time zero.
+            let items = assets.compactMap { a -> MomentItem? in
+                guard a.mediaType == .image, !grouped.contains(a.localIdentifier),
+                      let taken = a.creationDate else { return nil }
+                return MomentItem(id: a.localIdentifier, takenAt: taken.timeIntervalSince1970,
+                                  width: a.pixelWidth, height: a.pixelHeight)
+            }
+            let candidates = momentShapeCandidates(items)
+            if !candidates.isEmpty {
+                idGroups += await MomentShapeScanner.confirm(candidates, provider: imageProvider,
+                                                             embedder: embedder)
+                if await bailIfCancelled() { return }
+            }
+        }
 
         let raw = idGroups.compactMap { ids -> [Photo]? in
             let photos = ids.compactMap { map[$0] }.map { makePhoto(from: $0) }
