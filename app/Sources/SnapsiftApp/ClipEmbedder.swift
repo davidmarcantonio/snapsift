@@ -31,9 +31,13 @@ final class ClipEmbedder: ImageEmbedder {
               FileManager.default.fileExists(atPath: dir.appendingPathComponent("metadata.json").path)
         else { return nil }
         do {
-            let core = try await CoreAIEmbeddingModel(resourcesAt: dir)
-            guard core.modalities.contains(.image) else { return nil }
-            return ClipEmbedder(model: QueuedEmbeddingModel(core))
+            // Hand the non-copyable model straight to the queue. Destroying a
+            // CoreAIEmbeddingModel in this module (e.g. after a failed check)
+            // makes release builds reference CoreAIEmbeddings' internal
+            // ProgramCache metadata, which it does not export: link error.
+            let queued = QueuedEmbeddingModel(try await CoreAIEmbeddingModel(resourcesAt: dir))
+            guard queued.modalities.contains(.image) else { return nil }
+            return ClipEmbedder(model: queued)
         } catch {
             return nil
         }

@@ -40,6 +40,9 @@ jobs:
       - name: Build macOS app and libraries
         run: swift build
         working-directory: app
+      - name: Release build of the app (what build-app.sh ships)
+        run: swift build -c release --product SnapsiftApp
+        working-directory: app
       - name: Run Core tests
         run: swift run SnapsiftTests
         working-directory: app
