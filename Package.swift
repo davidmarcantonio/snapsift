@@ -5,7 +5,7 @@ import PackageDescription
 // The macOS executables and their dependencies belong to app/Package.swift.
 let package = Package(
     name: "snapsift",
-    platforms: [.macOS(.v14), .iOS(.v17)],
+    platforms: [.macOS("27.0"), .iOS("27.0")],
     products: [
         .library(name: "SnapsiftCore", targets: ["SnapsiftCore"]),
         .library(name: "SnapsiftVision", targets: ["SnapsiftVision"]),

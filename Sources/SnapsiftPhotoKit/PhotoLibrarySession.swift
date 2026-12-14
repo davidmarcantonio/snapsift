@@ -7,7 +7,7 @@ import SnapsiftVision
 /// the same content label, across the whole library and across time.
 public struct CategoryBucket: Identifiable {
     public let id: UUID
-    public let label: String      // already a display-ready name (apfel or top Vision tag)
+    public let label: String      // already a display-ready name (on-device model or top Vision tag)
     public let photos: [Photo]
     /// `id` is kept when a removal shrinks the set, so a shell's selection survives.
     init(id: UUID = UUID(), label: String, photos: [Photo]) {
@@ -38,6 +38,10 @@ public final class PhotoLibrarySession {
     private let snapshotStore: ScanSnapshotStore
     private let enrichmentPort: (any PhotoLibraryEnrichmentPort)?
     let descriptionSource: (@Sendable ([String]) async -> [String: Bool]?)?
+    /// Semantic image embedder for the same-moment, different-shape pass
+    /// (macOS 27, Core AI). nil skips that pass; the look-alike scan is
+    /// otherwise unchanged.
+    public var momentEmbedder: (any ImageEmbedder)?
     private var albumTitles: PhotoLibraryAlbumTitles
     private var namingLanguage = "en-US"
     private var fallbackSetName = "Similar set"
@@ -784,7 +788,7 @@ public final class PhotoLibrarySession {
                 return await PhotoKitSyncLane.call {
                     let resources = PHAssetResource.assetResources(for: asset)
                     let primary = resources.first { $0.type == .photo || $0.type == .video }
-                    return PhotoLibraryAssetMetadata(filename: primary?.originalFilename ?? "",
+                    return PhotoLibraryAssetMetadata(filename: primary?.filename ?? "",
                                                      uti: primary?.uniformTypeIdentifier ?? "")
                 }
             }, progress: { done, total in self.progress = .verifying(done, total) })
@@ -808,7 +812,8 @@ public final class PhotoLibrarySession {
                      // the wedge-proof per-asset PhotoKit fallback.
                      edited: sidecarTrusted ? (e?.edited ?? false) : false,
                      originalCamera: PhotoKitFlags.originalCamera(asset),
-                     editedUndetermined: !sidecarTrusted)
+                     editedUndetermined: !sidecarTrusted,
+                     rating: asset.rating.rawValue)
     }
 
     /// Fill the per-frame flags that are too expensive for the whole library —
@@ -896,7 +901,8 @@ public final class PhotoLibrarySession {
                       // The fallback only reports what it could DETERMINE, so a
                       // missing entry is not "not edited" — it is "we don't
                       // know", which is a protection, not a permission.
-                      editedUndetermined: needEditedFallback ? (edits[p.uuid] == nil) : false)
+                      editedUndetermined: needEditedFallback ? (edits[p.uuid] == nil) : false,
+                      rating: p.rating)
             }
         }
     }
@@ -951,13 +957,33 @@ public final class PhotoLibrarySession {
         await loadEnrichmentIfNeeded(assets: assets)
         if await bailIfCancelled() { return }
 
-        let idGroups = await ScanMode.lookAlikes.scan(itemIdentifiers: assets.map(\.localIdentifier), provider: imageProvider) { [weak self] msg, frac in
+        var idGroups = await ScanMode.lookAlikes.scan(itemIdentifiers: assets.map(\.localIdentifier), provider: imageProvider) { [weak self] msg, frac in
             Task { @MainActor in
                 self?.progress = PhotoLibraryProgress(msg)
                 if let frac { self?.progressFraction = 0.05 + 0.65 * frac }
             }
         }
         if await bailIfCancelled() { return }
+
+        // Same moment, different shape (4:3 + 16:9 saves, dated crops): only
+        // with an embedder. Review-only — differing sizes never pass the exact
+        // precheck, so nothing here is pre-marked.
+        if let embedder = momentEmbedder {
+            let grouped = Set(idGroups.flatMap { $0 })
+            // Undated assets are skipped: they would all share time zero.
+            let items = assets.compactMap { a -> MomentItem? in
+                guard a.mediaType == .image, !grouped.contains(a.localIdentifier),
+                      let taken = a.creationDate else { return nil }
+                return MomentItem(id: a.localIdentifier, takenAt: taken.timeIntervalSince1970,
+                                  width: a.pixelWidth, height: a.pixelHeight)
+            }
+            let candidates = momentShapeCandidates(items)
+            if !candidates.isEmpty {
+                idGroups += await MomentShapeScanner.confirm(candidates, provider: imageProvider,
+                                                             embedder: embedder)
+                if await bailIfCancelled() { return }
+            }
+        }
 
         let raw = idGroups.compactMap { ids -> [Photo]? in
             let photos = ids.compactMap { map[$0] }.map { makePhoto(from: $0) }
@@ -995,7 +1021,7 @@ public final class PhotoLibrarySession {
     /// "Similar sets": find sets of photos you took of the same thing — several
     /// near-same shots (like three poses of the same cat) — by clustering the
     /// chosen source on visual similarity (looser than Look-alikes), then naming
-    /// each set from its Vision content tags (prettified by apfel if available).
+    /// each set from its Vision content tags (named by the on-device model if available).
     /// The macOS app browses sets; a session without an enrichment port flags
     /// their members so a shell can review them (`deleteReviewed(in:)`).
     private func scanSimilarSets(source: ScanSource, captureDates: DateInterval?) async {
@@ -1061,10 +1087,10 @@ public final class PhotoLibrarySession {
         if await bailIfCancelled() { return }
 
         // Build the qualifying buckets first (cheap, main-actor), THEN name them
-        // with bounded concurrency. Each name awaits a Vision classify plus a fresh
-        // apfel LLM subprocess (Apple Intelligence), so a serial loop over hundreds
-        // of buckets is a long dead tail after all pixel work is done. apfel
-        // processes overlap fine — run ~4 in flight while preserving display order.
+        // with bounded concurrency. Each name awaits a Vision classify plus an
+        // on-device language-model call (Foundation Models), so a serial loop over
+        // hundreds of buckets is a long dead tail after all pixel work is done.
+        // Calls overlap fine — run ~4 in flight while preserving display order.
         struct PendingSet { let photos: [Photo]; let rep: String? }
         var pending: [PendingSet] = []
         for ids in idGroups {
@@ -1146,7 +1172,7 @@ public final class PhotoLibrarySession {
     }
 
     /// Name a set from the Vision tags of its representative frame, prettified by
-    /// apfel when available; otherwise the top tag (or a localized fallback).
+    /// the on-device model when available; otherwise the top tag (or a localized fallback).
     /// Nonisolated so the naming pass can run these concurrently off the main
     /// actor — the representative asset is resolved by the caller.
     private nonisolated static func setName(itemIdentifier: String?,
@@ -1920,7 +1946,8 @@ public final class PhotoLibrarySession {
         }
 
         let restored = snap.restored(liveFavorites: map.mapValues(\.isFavorite),
-                                     editedNow: editedNowByID, tokenCurrent: tokenCurrent)
+                                     editedNow: editedNowByID, tokenCurrent: tokenCurrent,
+                                     liveRatings: map.mapValues { $0.rating.rawValue })
         guard applyRestoredSnapshot(snap, restored: restored, assetsByID: map,
                                     albums: albums, tokenCurrent: tokenCurrent) else { return false }
         if !quiet {
@@ -2195,7 +2222,8 @@ public final class PhotoLibrarySession {
         func merged(_ p: Photo) -> Photo {
             guard let s = byID[p.uuid] else { return p }
             return p.with(favorite: p.favorite || s.favorite, edited: p.edited || s.edited,
-                          editedUndetermined: p.editedUndetermined || s.editedUndetermined)
+                          editedUndetermined: p.editedUndetermined || s.editedUndetermined,
+                          rating: max(p.rating, s.rating))
         }
         let updated = categories.map { c -> CategoryBucket in
             let photos = c.photos.map(merged)

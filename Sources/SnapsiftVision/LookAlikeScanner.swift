@@ -51,11 +51,71 @@ public enum LookAlikeScanner {
         func didFailPrint(_ id: String) -> Bool { failedPrint.contains(id) }
         func markFailedPrint(_ id: String) { failedPrint.insert(id) }
         func clear() { hashes = [:]; prints = [:]; failedHash = []; failedPrint = [] }
+
+        // On-disk results that outlive the scan, served only to providers that
+        // can version their items (see VersionedImageProvider). Created lazily
+        // on first use so tests and unversioned providers never touch disk.
+        private var store: ScanResultStore?
+        private var storeResolved = false
+        func persistentStore() -> ScanResultStore? {
+            if !storeResolved {
+                store = LookAlikeScanner.makeDefaultStore()
+                storeResolved = true
+            }
+            return store
+        }
+        func setPersistentStore(_ s: ScanResultStore?) { store = s; storeResolved = true }
     }
     static let cache = Cache()
 
-    /// Must be called when a new scan begins (LibraryModel does this).
+    /// Must be called when a new scan begins (LibraryModel does this). Clears
+    /// only this session's results; the on-disk store is version-checked per
+    /// item instead, so it survives.
     public static func clearCache() async { await cache.clear() }
+
+    /// Replace the on-disk store (nil disables it). For tests and for a
+    /// "clear scan cache" action.
+    public static func usePersistentStore(_ store: ScanResultStore?) async {
+        await cache.setPersistentStore(store)
+    }
+
+    /// Bumped whenever hashing or feature-print extraction changes in a way
+    /// that makes stored results incomparable with new ones.
+    static let storeFormat = "1"
+
+    static var storeSchema: String {
+        let os = ProcessInfo.processInfo.operatingSystemVersionString
+        return "snapsift-scan|\(storeFormat)|dhash9x8|fp-rev\(VNGenerateImageFeaturePrintRequest.currentRevision)|\(os)"
+    }
+
+    /// ~/Library/Application Support/snapsift/scan-cache.plist, unless the
+    /// SNAPSIFT_NO_SCAN_CACHE environment variable is set.
+    static func makeDefaultStore() -> ScanResultStore? {
+        if ProcessInfo.processInfo.environment["SNAPSIFT_NO_SCAN_CACHE"] != nil { return nil }
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory,
+                                                     in: .userDomainMask).first else { return nil }
+        let url = support.appendingPathComponent("snapsift", isDirectory: true)
+            .appendingPathComponent("scan-cache.plist")
+        return ScanResultStore(url: url, schema: storeSchema)
+    }
+
+    /// The store and each id's version, when the provider can version items.
+    private static func persistence(for ids: [String], provider: any ImageProvider)
+        async -> (ScanResultStore, [String: String])? {
+        guard let versioned = provider as? any VersionedImageProvider,
+              let store = await cache.persistentStore() else { return nil }
+        var versions: [String: String] = [:]
+        for id in ids { if let v = versioned.contentVersion(for: id) { versions[id] = v } }
+        return (store, versions)
+    }
+
+    static func encodePrint(_ fp: VNFeaturePrintObservation) -> Data? {
+        try? NSKeyedArchiver.archivedData(withRootObject: fp, requiringSecureCoding: true)
+    }
+
+    static func decodePrint(_ data: Data) -> VNFeaturePrintObservation? {
+        try? NSKeyedUnarchiver.unarchivedObject(ofClass: VNFeaturePrintObservation.self, from: data)
+    }
 
     public static func scan(itemIdentifiers: [String],
                            provider: any ImageProvider,
@@ -78,15 +138,19 @@ public enum LookAlikeScanner {
             progress(.hashing(done, total),
                      total > 0 ? 0.6 * Double(done) / Double(total) : nil)
         }
-        let candidates = groupByHash(hashes.map { ($0.value, $0.key) }, maxDistance: dHashDistance)
+        let candidates = groupByHash(hashes.map { ($0.value, ($0.value, $0.key)) },
+                                     maxDistance: dHashDistance)
 
         // Stage 2 — confirm each candidate with neural feature-print distance.
 
-        // Oversized dHash clusters are collision noise (solid colours, screenshots
-        // all colliding); confirming them is the O(n²) + thousands-of-fetches
-        // freeze. Drop them up front.
-        let surviving = candidates.filter { $0.count <= maxCluster }
-        let skipped = candidates.count - surviving.count
+        // Oversized dHash clusters are mostly transitive chaining (screenshots,
+        // documents, dark frames a few bits apart); confirming one whole is the
+        // O(n²) + thousands-of-fetches freeze. Re-split them at tighter distances
+        // so the real duplicates inside still get confirmed; only pieces that
+        // stay oversized at distance 0 (one exact hash: solid colours) are
+        // skipped.
+        let (surviving, skipped) = refineOversizedClusters(
+            candidates, startDistance: dHashDistance, maxCluster: maxCluster)
 
         // Compute every surviving member's feature print ONCE, across the whole
         // workload with bounded concurrency — this saturates the cores instead of
@@ -124,9 +188,15 @@ public enum LookAlikeScanner {
         // Assets already known unreadable this scan are skipped, not re-fetched.
         var out: [String: UInt64] = [:]
         var missing: [String] = []
+        let persisted = await persistence(for: ids, provider: provider)
         for id in ids {
             if let h = await cache.hash(id) { out[id] = h }
             else if await cache.didFailHash(id) { continue }   // known unreadable — don't re-pay the timeout
+            else if case let (store, versions)? = persisted, let v = versions[id],
+                    let h = await store.hash(id, version: v) {
+                out[id] = h
+                await cache.setHash(h, for: id)
+            }
             else { missing.append(id) }
         }
         var done = out.count
@@ -151,6 +221,9 @@ public enum LookAlikeScanner {
                 if let h {
                     out[id] = h
                     await cache.setHash(h, for: id)
+                    if case let (store, versions)? = persisted, let v = versions[id] {
+                        await store.setHash(h, id: id, version: v)
+                    }
                 } else {
                     await cache.markFailedHash(id)   // remember so we never re-fetch it this scan
                 }
@@ -160,6 +233,7 @@ public enum LookAlikeScanner {
             }
         }
         progress(done, ids.count)
+        if case let (store, _)? = persisted { await store.save() }
         return out
     }
 
@@ -176,9 +250,15 @@ public enum LookAlikeScanner {
         // Assets already known unreadable this scan are skipped, not re-fetched.
         var out: [String: VNFeaturePrintObservation] = [:]
         var missing: [String] = []
+        let persisted = await persistence(for: ids, provider: provider)
         for id in ids {
             if let fp = await cache.featurePrint(id) { out[id] = fp }
             else if await cache.didFailPrint(id) { continue }   // known unreadable — don't re-pay the timeout
+            else if case let (store, versions)? = persisted, let v = versions[id],
+                    let data = await store.print(id, version: v), let fp = decodePrint(data) {
+                out[id] = fp
+                await cache.setFeaturePrint(fp, for: id)
+            }
             else { missing.append(id) }
         }
         var done = out.count, loaded = out.count
@@ -197,6 +277,10 @@ public enum LookAlikeScanner {
                 if let fp {
                     out[id] = fp; loaded += 1
                     await cache.setFeaturePrint(fp, for: id)
+                    if case let (store, versions)? = persisted, let v = versions[id],
+                       let data = encodePrint(fp) {
+                        await store.setPrint(data, id: id, version: v)
+                    }
                 } else {
                     await cache.markFailedPrint(id)   // remember so we never re-fetch it this scan
                 }
@@ -206,6 +290,7 @@ public enum LookAlikeScanner {
             }
         }
         progress(done, loaded)
+        if case let (store, _)? = persisted { await store.save() }
         return out
     }
 

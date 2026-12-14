@@ -54,9 +54,30 @@ public struct PhotoKitMetadataProbe: UniqueMetadataProbe {
             }
         }
         let described = await descriptions(uuids)
+        let keywords = await photoKitKeywords(for: uuids)
         var out: [String: LibraryMetadata] = [:]
         for id in uuids {
-            out[id] = LibraryMetadata(albumCount: albums[id], hasDescription: described?[id])
+            let kw = keywords?[id]
+            out[id] = LibraryMetadata(albumCount: albums[id], hasDescription: described?[id],
+                                      keywords: kw, keywordsUnreadable: kw == nil)
+        }
+        return out
+    }
+}
+
+/// Each id's Photos keywords (`extendedMetadata.keywords`, macOS 27). An id
+/// missing from the result, or a nil result (lane timeout / breaker), means
+/// the keywords could not be read — the caller treats that as unknown.
+public func photoKitKeywords(for ids: [String]) async -> [String: Set<String>]? {
+    guard !ids.isEmpty else { return [:] }
+    return await PhotoKitSyncLane.call {
+        let options = PHFetchOptions()
+        options.prefetchAssetExtendedMetadata = true
+        options.includeAllBurstAssets = true
+        let fetched = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: options)
+        var out: [String: Set<String>] = [:]
+        fetched.enumerateObjects { asset, _, _ in
+            out[asset.localIdentifier] = Set(asset.extendedMetadata.keywords)
         }
         return out
     }

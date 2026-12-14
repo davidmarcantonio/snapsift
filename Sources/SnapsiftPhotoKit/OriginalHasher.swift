@@ -49,10 +49,11 @@ public struct OriginalHasher: OriginalBytesHasher {
         // A multi-resource asset is NEVER interchangeable with a single-resource
         // still even when the primary photo bytes match — the very rationale
         // `exactGroupPrecheck` states for RAW+JPEG. We hash only the primary
-        // resource, so a Live Photo (paired video), a RAW+JPEG (.alternatePhoto),
-        // or any companion-carrying asset would digest EQUAL to a motion/RAW-
-        // stripped copy and be pre-marked exact, silently discarding the extra
-        // half on delete. Return nil ("cannot verify" → NOT exact) so such assets
+        // resource, so a Live Photo (paired video) or any other companion-
+        // carrying asset would digest EQUAL to a motion-stripped copy and be
+        // pre-marked exact, silently discarding the extra half on delete.
+        // RAW+JPEG is the one pair hashed whole (both files + the original
+        // choice), below. Return nil ("cannot verify" → NOT exact) so such assets
         // still appear in ordinary review buckets but are never auto-seeded.
         // (`mediaSubtypes` is in-memory fetch metadata — checked first, no XPC.)
         if asset.mediaSubtypes.contains(.photoLive) { return nil }
@@ -64,11 +65,30 @@ public struct OriginalHasher: OriginalBytesHasher {
         guard let resources = (await PhotoKitSyncLane.call {
             ResourceBox(resources: PHAssetResource.assetResources(for: asset))
         })?.resources else { return nil }
-        guard resources.filter({ $0.type != .adjustmentData }).count <= 1 else { return nil }
+        let originals = resources.filter { $0.type != .adjustmentData }
+        if originals.count == 2,
+           let primary = originals.first(where: { $0.type == .photo }),
+           let alternate = originals.first(where: { $0.type == .alternatePhoto }) {
+            // RAW+JPEG (macOS 27). Two such assets are interchangeable only when
+            // BOTH files match AND Photos treats the same one as the original
+            // (`originalResourceChoice` decides what edits and thumbnails render
+            // from). Hash both and bind the choice into the digest; a mismatch
+            // anywhere ⇒ different digests ⇒ not exact.
+            guard let p = await hashResource(primary),
+                  let a = await hashResource(alternate) else { return nil }
+            return compositeOriginalDigest(primary: p, alternate: a,
+                                           originalChoice: asset.originalResourceChoice.rawValue)
+        }
+        guard originals.count <= 1 else { return nil }
         // Prefer the true original still; fall back to the first resource so
         // re-imports whose only resource is e.g. .fullSizePhoto still hash.
         guard let res = resources.first(where: { $0.type == .photo })
                 ?? resources.first else { return nil }
+        return await hashResource(res)
+    }
+
+    /// Hex SHA-256 of one resource's bytes, local only; nil when unavailable.
+    private static func hashResource(_ res: PHAssetResource) async -> String? {
         let opts = PHAssetResourceRequestOptions()
         opts.isNetworkAccessAllowed = false
         let box = HashBox()

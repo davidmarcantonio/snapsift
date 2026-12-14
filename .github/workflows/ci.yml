@@ -7,8 +7,10 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moves on and drops old Pythons from its toolcache.
+    runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.9", "3.12"]
     steps:
@@ -26,7 +28,8 @@ jobs:
         run: pytest -q
 
   swift:
-    runs-on: macos-14
+    # The app requires macOS 27: build and test with the Xcode 27 SDK on macOS 27.
+    runs-on: xcode-27
     # The suite takes about a minute; without a limit a hung test holds the
     # runner for the six-hour default.
     timeout-minutes: 20
@@ -36,6 +39,9 @@ jobs:
         run: swift --version
       - name: Build macOS app and libraries
         run: swift build
+        working-directory: app
+      - name: Release build of the app (what build-app.sh ships)
+        run: swift build -c release --product SnapsiftApp
         working-directory: app
       - name: Run Core tests
         run: swift run SnapsiftTests

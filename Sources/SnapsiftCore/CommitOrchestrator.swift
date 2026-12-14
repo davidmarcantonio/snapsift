@@ -14,6 +14,8 @@ public struct CommitPorts<Item, JournalEntry> {
     public var fetchLive: ([String]) -> [String: Item]
     public var editedNow: @MainActor ([(uuid: String, item: Item)]) async -> [String: Bool]
     public var favoriteNow: (Item) -> Bool
+    /// Live star rating (0 = unset). Defaults to "unrated" for sources without one.
+    public var ratingNow: (Item) -> Int
     public var burstSiblings: (Item) -> [String]?
     public var timestamp: () -> String
     public var makeJournalEntry: (String, [DeletionRecord]) -> JournalEntry
@@ -28,6 +30,7 @@ public struct CommitPorts<Item, JournalEntry> {
     public init(fetchLive: @escaping ([String]) -> [String: Item],
                 editedNow: @escaping @MainActor ([(uuid: String, item: Item)]) async -> [String: Bool],
                 favoriteNow: @escaping (Item) -> Bool,
+                ratingNow: @escaping (Item) -> Int = { _ in 0 },
                 burstSiblings: @escaping (Item) -> [String]?,
                 timestamp: @escaping () -> String = DeletionAuditLog.nowTimestamp,
                 makeJournalEntry: @escaping (String, [DeletionRecord]) -> JournalEntry,
@@ -39,6 +42,7 @@ public struct CommitPorts<Item, JournalEntry> {
         self.fetchLive = fetchLive
         self.editedNow = editedNow
         self.favoriteNow = favoriteNow
+        self.ratingNow = ratingNow
         self.burstSiblings = burstSiblings
         self.timestamp = timestamp
         self.makeJournalEntry = makeJournalEntry
@@ -155,11 +159,16 @@ public final class CommitOrchestrator {
         }
         let editedNow = sweepTargets.isEmpty ? [:] : await ports.editedNow(sweepTargets)
         var favoriteNow: [String: Bool] = [:]
-        for (uuid, item) in sweepTargets { favoriteNow[uuid] = ports.favoriteNow(item) }
+        var ratingNow: [String: Int] = [:]
+        for (uuid, item) in sweepTargets {
+            favoriteNow[uuid] = ports.favoriteNow(item)
+            ratingNow[uuid] = ports.ratingNow(item)
+        }
         let decision = commitSweepDecision(
             groups: states,
             live: LiveCommitFacts(resolved: Set(live.keys),
-                                  favoriteNow: favoriteNow, editedNow: editedNow))
+                                  favoriteNow: favoriteNow, editedNow: editedNow,
+                                  ratingNow: ratingNow))
 
         var flagsChanged = false
         for frame in decision.swept {
@@ -168,7 +177,7 @@ public final class CommitOrchestrator {
             switch frame.reason {
             case .newlyProtected:
                 groups[frame.groupIndex].photos[j] = groups[frame.groupIndex].photos[j]
-                    .with(favorite: frame.favorite, edited: frame.edited)
+                    .with(favorite: frame.favorite, edited: frame.edited, rating: frame.liveRating)
                 groups[frame.groupIndex].rejected.remove(frame.uuid)
                 groups[frame.groupIndex].autoSeeded.remove(frame.uuid)
                 flagsChanged = true

@@ -2988,6 +2988,7 @@ private func keeperWhyTooltip(for photo: Photo, group: ReviewGroup, t: L10n) -> 
 private func keeperWhyLabel(for photo: Photo, group: ReviewGroup, t: L10n) -> String {
     switch keeperReason(photos: group.photos, keeperID: photo.uuid) {
     case .favorite:       return t.keeperWhyFavorite()
+    case .rating:         return t.keeperWhyRating()
     case .quality:        return t.keeperWhyQuality()
     case .originalCamera: return t.keeperWhyOriginalCamera()
     case .sharpness:      return t.keeperWhySharpness()

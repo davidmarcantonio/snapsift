@@ -271,3 +271,14 @@ def test_edited_photo_in_current_format_is_never_in_the_delete_file(monkeypatch,
     rc, _, uuids = _run_pick(monkeypatch, tmp_path, gpath)
     assert rc == 0
     assert uuids.read_text().split() == ["c"]   # "b" (edited) is NOT there
+
+
+def test_rating_protects_and_ranks():
+    from pick import is_protected, rank
+    base = dict(uti="public.heic", size=100, taken_at=0.0)
+    assert is_protected({**base, "rating": 1})
+    assert not is_protected({**base, "rating": 0})
+    assert not is_protected(base)                      # absent = unrated
+    assert rank({**base, "rating": 3}) > rank({**base, "rating": 2, "quality": 0.99})
+    assert rank({**base, "favorite": True}) > rank({**base, "rating": 5})
+    assert rank({**base, "rating": "junk"}) == rank(base)   # bad input = unrated

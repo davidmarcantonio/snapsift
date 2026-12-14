@@ -40,10 +40,11 @@ leaves your Mac.
 - **What "exact duplicate" compares, and what it doesn't.** Two copies can be
   byte-identical as *pixels* and still differ as *library entries*: one of them
   may be the copy you filed into albums or wrote a caption on. snapsift
-  compares **album membership and captions/titles/descriptions** and leaves the
-  copy carrying something extra unmarked (if it cannot read either signal, it
-  treats the copy as carrying it). It does **not** compare **keywords, people,
-  or places** — Photos exposes no public API for them, and a guard written from
+  compares **album membership, captions/titles/descriptions and keywords**
+  (keywords via `extendedMetadata`, macOS 27) and leaves the copy carrying
+  something extra unmarked (if it cannot read a signal, it treats the copy as
+  carrying it). It does **not** compare **people or places** — Photos exposes
+  no public API for them, and a guard written from
   an unverified database schema would fail silently in the worst way, by making
   every exact-duplicate suggestion disappear. Deleting the wrong copy is
   recoverable for 30 days from Recently Deleted, keywords and all; this is a
@@ -55,7 +56,8 @@ leaves your Mac.
   edited"). You can still force-delete a protected photo yourself; nothing else
   can. Videos are off by default.
 
-Build it (no Xcode needed):
+Requires **macOS 27** (this fork). Build it with the Xcode 27 toolchain
+(Command Line Tools are enough; no Xcode project needed):
 
 ```bash
 git clone https://github.com/CVERInc/snapsift
@@ -94,6 +96,33 @@ First-launch notes:
   missing, and it also tells you if it cannot confirm which Photos library this
   Mac is using (a copied library left in `~/Pictures` reads plausibly and
   answers everything months out of date, so snapsift refuses to trust it).
+
+## macOS 27 features (this fork)
+
+- **Star ratings protect.** Any Photos star rating (`PHAsset.rating`) protects
+  a frame like a favorite, ranks keepers right after the favorite star, and is
+  re-checked live before anything is deleted.
+- **Keywords are compared on exact copies.** A byte-identical copy carrying a
+  keyword its keeper lacks (`extendedMetadata.keywords`) is held back as
+  carrying unique metadata.
+- **RAW+JPEG exact duplicates.** Both files are hashed and bound to
+  `originalResourceChoice`; two RAW+JPEG assets match only when both files and
+  the chosen original match.
+- **On-device language model.** Smart search and set names use Foundation
+  Models; the `apfel` binary is no longer used.
+- **Persistent scan cache** and **re-split oversized look-alike clusters**.
+- **Same moment, different shape (optional, Core AI).** With a CLIP model
+  installed, captures of one moment saved in different shapes (4:3 and 16:9,
+  dated crops) are grouped for review. They are never pre-marked. Install the
+  model once with Apple's export recipe:
+
+  ```bash
+  git clone https://github.com/apple/coreai-models && cd coreai-models
+  uv run coreai.embedding.export clip-vit-b32 --compute-precision float16 \
+      --output-dir ~/Library/Application\ Support/snapsift/models
+  ```
+
+  `SNAPSIFT_NO_CLIP=1` turns it off; without the model the pass is skipped.
 
 ## How it works (the engine)
 

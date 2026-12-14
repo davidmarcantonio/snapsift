@@ -28,6 +28,7 @@ public enum PhotoKitCommitPorts {
             },
             editedNow: editedNow,
             favoriteNow: { $0.isFavorite },
+            ratingNow: { $0.rating.rawValue },
             burstSiblings: { asset in
                 guard asset.representsBurst, let bid = asset.burstIdentifier else { return nil }
                 let opts = PHFetchOptions()

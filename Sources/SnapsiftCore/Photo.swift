@@ -77,6 +77,11 @@ public struct Photo: Sendable, Equatable, Identifiable, Codable {
     /// the user can still override via the informed-consent path; an
     /// undetermined frame has nothing to consent to, so it is never deletable.
     public let editedUndetermined: Bool
+    /// The Photos star rating (0 = unset, 1…5), from `PHAsset.rating` (macOS 27).
+    /// Any rating is a deliberate curation act, so a rated frame is protected
+    /// exactly like a favorite, and among keepers a higher rating wins right
+    /// after the favorite star.
+    public let rating: Int
 
     public init(uuid: String, filename: String, takenAt: Double,
                 width: Int, height: Int, size: Int, uti: String,
@@ -84,7 +89,8 @@ public struct Photo: Sendable, Equatable, Identifiable, Codable {
                 edited: Bool = false, isDocument: Bool = false,
                 sharpness: Double = 0, originalCamera: Bool = false,
                 documentEvalDegraded: Bool = false,
-                editedUndetermined: Bool = false) {
+                editedUndetermined: Bool = false,
+                rating: Int = 0) {
         self.uuid = uuid
         self.filename = filename
         self.takenAt = takenAt
@@ -101,6 +107,7 @@ public struct Photo: Sendable, Equatable, Identifiable, Codable {
         self.originalCamera = originalCamera
         self.documentEvalDegraded = documentEvalDegraded
         self.editedUndetermined = editedUndetermined
+        self.rating = min(max(rating, 0), 5)
     }
 
     // MARK: - Backward-compatible decoding
@@ -115,7 +122,7 @@ public struct Photo: Sendable, Equatable, Identifiable, Codable {
     enum CodingKeys: String, CodingKey {
         case uuid, filename, takenAt, width, height, size, uti, kind, favorite
         case quality, edited, isDocument, sharpness, originalCamera
-        case documentEvalDegraded, editedUndetermined
+        case documentEvalDegraded, editedUndetermined, rating
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,13 +143,14 @@ public struct Photo: Sendable, Equatable, Identifiable, Codable {
         originalCamera = try c.decodeIfPresent(Bool.self, forKey: .originalCamera) ?? false
         documentEvalDegraded = try c.decodeIfPresent(Bool.self, forKey: .documentEvalDegraded) ?? false
         editedUndetermined = try c.decodeIfPresent(Bool.self, forKey: .editedUndetermined) ?? false
+        rating = min(max(try c.decodeIfPresent(Int.self, forKey: .rating) ?? 0, 0), 5)
     }
 
     /// A frame a human likely wants to keep regardless of keeper choice: a
-    /// favorite, an edited frame, or a document/scan. Such frames are NEVER in
-    /// `deletions()`. This is the single protection predicate the whole app
-    /// (Core + the SwiftUI `ReviewGroup`) routes through.
-    public var isProtected: Bool { favorite || edited || isDocument }
+    /// favorite, a rated frame, an edited frame, or a document/scan. Such frames
+    /// are NEVER in `deletions()`. This is the single protection predicate the
+    /// whole app (Core + the SwiftUI `ReviewGroup`) routes through.
+    public var isProtected: Bool { favorite || rating > 0 || edited || isDocument }
 
     /// True when a protection INPUT could not be determined: the edit state is
     /// unreadable (`editedUndetermined`) or the document eval ran blind
@@ -166,14 +174,15 @@ public struct Photo: Sendable, Equatable, Identifiable, Codable {
     /// those in-place rebuilds honest and free of field-drift.
     public func with(favorite: Bool? = nil, edited: Bool? = nil,
                      isDocument: Bool? = nil, documentEvalDegraded: Bool? = nil,
-                     editedUndetermined: Bool? = nil) -> Photo {
+                     editedUndetermined: Bool? = nil, rating: Int? = nil) -> Photo {
         Photo(uuid: uuid, filename: filename, takenAt: takenAt,
               width: width, height: height, size: size, uti: uti, kind: kind,
               favorite: favorite ?? self.favorite, quality: quality,
               edited: edited ?? self.edited, isDocument: isDocument ?? self.isDocument,
               sharpness: sharpness, originalCamera: originalCamera,
               documentEvalDegraded: documentEvalDegraded ?? self.documentEvalDegraded,
-              editedUndetermined: editedUndetermined ?? self.editedUndetermined)
+              editedUndetermined: editedUndetermined ?? self.editedUndetermined,
+              rating: rating ?? self.rating)
     }
 }
 

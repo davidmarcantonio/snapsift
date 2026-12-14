@@ -1226,7 +1226,7 @@ struct L10n: Sendable {
         case .zhTW: return smart ? "搜尋 · ↩ 智慧比對" : "篩選類別"
         }
     }
-    /// In-flight label while an apfel (Apple Intelligence) smart match runs.
+    /// In-flight label while an on-device (Apple Intelligence) smart match runs.
     func smartMatching() -> String {
         switch language {
         case .en: return "Smart matching…"
@@ -1382,9 +1382,9 @@ struct L10n: Sendable {
     /// since macOS only surfaces one tooltip per view.
     func tipProtectedFrame() -> String {
         switch language {
-        case .en: return "Protected — snapsift won't delete favorites (★), edited photos (✎), or documents (doc) unless you choose to."
-        case .ja: return "保護対象 — お気に入り（★）・編集済み（✎）・書類（doc）はあなたが選ばない限り削除しません。"
-        case .zhTW: return "受保護 —— snapsift 不會刪最愛（★）、已編輯（✎）或文件（doc）照片，除非你主動選擇。"
+        case .en: return "Protected — snapsift won't delete favorites (★), rated photos, edited photos (✎), or documents (doc) unless you choose to."
+        case .ja: return "保護対象 — お気に入り（★）・評価付き・編集済み（✎）・書類（doc）はあなたが選ばない限り削除しません。"
+        case .zhTW: return "受保護 —— snapsift 不會刪最愛（★）、已評分、已編輯（✎）或文件（doc）照片，除非你主動選擇。"
         }
     }
 
@@ -2309,6 +2309,13 @@ struct L10n: Sendable {
         case .en:   return "Kept: favorite ★"
         case .ja:   return "残す：お気に入り ★"
         case .zhTW: return "保留：最愛 ★"
+        }
+    }
+    func keeperWhyRating() -> String {
+        switch language {
+        case .en:   return "Kept: highest star rating"
+        case .ja:   return "残す：評価が最も高い"
+        case .zhTW: return "保留：評分最高"
         }
     }
     func keeperWhyQuality() -> String {

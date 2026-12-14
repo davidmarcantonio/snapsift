@@ -43,6 +43,9 @@ public func qualityBucket(_ quality: Double) -> Int { Int((quality * 10 + 0.5).r
 ///
 /// Priority, highest first:
 ///   1. favorite           — the user starred it; always wins.
+///   1b. rating            — the Photos star rating (macOS 27), higher wins.
+///                           Also a curation act, so it sits right after the
+///                           favorite flag and above every automatic signal.
 ///   2. quality (bucketed) — Apple's own aesthetic score, quantised to tenths so
 ///                           noise-level differences fall through to the signals
 ///                           below rather than splitting hairs.
@@ -67,6 +70,7 @@ public func qualityBucket(_ quality: Double) -> Int { Int((quality * 10 + 0.5).r
 /// elements) so the seven-way priority above is lexicographic and explicit.
 public struct RankKey: Comparable {
     public let favorite: Int
+    public let rating: Int
     public let quality: Int
     public let originalCamera: Int
     public let sharpness: Int
@@ -80,6 +84,7 @@ public struct RankKey: Comparable {
 
     public static func < (a: RankKey, b: RankKey) -> Bool {
         if a.favorite != b.favorite { return a.favorite < b.favorite }
+        if a.rating != b.rating { return a.rating < b.rating }
         if a.quality != b.quality { return a.quality < b.quality }
         if a.originalCamera != b.originalCamera { return a.originalCamera < b.originalCamera }
         if a.sharpness != b.sharpness { return a.sharpness < b.sharpness }
@@ -92,6 +97,7 @@ public struct RankKey: Comparable {
 
 public func rankKey(_ p: Photo) -> RankKey {
     RankKey(favorite: p.favorite ? 1 : 0,
+            rating: p.rating,
             quality: qualityBucket(p.quality),
             originalCamera: p.originalCamera ? 1 : 0,
             sharpness: qualityBucket(p.sharpness),
@@ -137,6 +143,7 @@ public func deletions(_ group: [Photo]) -> [Photo] {
 /// Ordered from highest to lowest priority, matching `RankKey`.
 public enum KeeperReason: String, Sendable, Equatable {
     case favorite        // user starred it — always wins
+    case rating          // highest Photos star rating
     case quality         // highest Apple quality bucket
     case originalCamera  // intact EXIF Make/Model — not a re-save
     case sharpness       // sharpest within an otherwise-tied group
@@ -159,6 +166,11 @@ public func keeperReason(photos: [Photo], keeperID: String) -> KeeperReason {
     // Favorite only counts as the reason when it actually broke a tie: in an
     // all-favorite group the star decided nothing, so fall through.
     if keeper.favorite && others.contains(where: { !$0.favorite }) { return .favorite }
+    // Same rule for ratings: only a reason when it beat a lower-rated frame
+    // that was otherwise tied on the favorite star.
+    if others.contains(where: { $0.favorite == keeper.favorite && $0.rating < keeper.rating }) {
+        return .rating
+    }
 
     let kQ = qualityBucket(keeper.quality)
     if others.contains(where: { qualityBucket($0.quality) < kQ }) { return .quality }

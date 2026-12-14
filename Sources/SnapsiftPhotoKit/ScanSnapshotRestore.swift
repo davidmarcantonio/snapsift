@@ -36,7 +36,8 @@ extension ScanSnapshot {
     }
 
     func restored(liveFavorites: [String: Bool], editedNow: [String: Bool],
-                         tokenCurrent: Bool) -> RestoredScanSnapshot {
+                         tokenCurrent: Bool,
+                         liveRatings: [String: Int] = [:]) -> RestoredScanSnapshot {
         let snap = self
         var restoredGroups: [ReviewGroup] = []
         var exactIDs: Set<ReviewGroup.ID> = []
@@ -54,8 +55,10 @@ extension ScanSnapshot {
             let photos: [Photo] = gs.photos.compactMap { p in
                 guard let favNow = liveFavorites[p.uuid] else { return nil }
                 let editedLive = editedNow[p.uuid] ?? p.edited
-                guard favNow != p.favorite || editedLive != p.edited else { return p }
-                return p.with(favorite: favNow, edited: editedLive)
+                let ratingLive = liveRatings[p.uuid] ?? p.rating
+                guard favNow != p.favorite || editedLive != p.edited || ratingLive != p.rating
+                else { return p }
+                return p.with(favorite: favNow, edited: editedLive, rating: ratingLive)
             }
             guard photos.count >= 2 else { continue }
             let keeperID = photos.contains { $0.uuid == gs.keeperID }

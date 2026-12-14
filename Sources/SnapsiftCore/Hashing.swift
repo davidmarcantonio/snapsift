@@ -273,3 +273,115 @@ private func multiIndexLabels(_ keys: [UInt64], maxDistance: Int) -> [Int] {
     }}}}}
     return parent.map { Int($0) }
 }
+
+// MARK: - Oversized-cluster refinement
+
+/// Split candidate clusters that are too big to confirm, instead of dropping them.
+///
+/// A stage-1 dHash cluster above `maxCluster` is usually transitive chaining:
+/// screenshots, documents and dark frames sit a few bits apart, and union-find
+/// links them into one blob. Dropping the blob also drops the real duplicates
+/// inside it (fifteen saves of one screenshot). Each oversized cluster is
+/// re-grouped at a tighter Hamming distance, stepping down by `step` until every
+/// piece fits or the distance reaches 0. Pieces that are still too big at
+/// distance 0 share one exact hash (solid colours, black frames); those stay
+/// skipped and are counted, as before.
+///
+/// Clusters already within `maxCluster` pass through unchanged and in order;
+/// refined pieces follow the clusters they came from.
+public func refineOversizedClusters<P>(_ clusters: [[(UInt64, P)]],
+                                       startDistance: Int,
+                                       maxCluster: Int,
+                                       step: Int = 2) -> (kept: [[P]], skipped: Int) {
+    precondition(step > 0, "step must be positive")
+    var kept: [[P]] = []
+    var skipped = 0
+    for cluster in clusters {
+        if cluster.count <= maxCluster {
+            kept.append(cluster.map { $0.1 })
+            continue
+        }
+        var pending: [[(UInt64, P)]] = [cluster]
+        var distance = startDistance - step
+        while !pending.isEmpty {
+            let d = max(distance, 0)
+            var next: [[(UInt64, P)]] = []
+            for blob in pending {
+                // Re-group with hashes attached, so a piece can be split again.
+                for piece in groupByHash(blob.map { ($0.0, $0) }, maxDistance: d) {
+                    if piece.count <= maxCluster {
+                        kept.append(piece.map { $0.1 })
+                    } else if d == 0 {
+                        skipped += 1
+                    } else {
+                        next.append(piece)
+                    }
+                }
+            }
+            pending = next
+            distance -= step
+        }
+    }
+    return (kept, skipped)
+}
+
+// MARK: - Same-moment, different-shape candidates
+
+/// One capture's identity, time and pixel shape.
+public struct MomentItem: Sendable, Equatable {
+    public let id: String
+    public let takenAt: Double
+    public let width: Int
+    public let height: Int
+    public init(id: String, takenAt: Double, width: Int, height: Int) {
+        self.id = id; self.takenAt = takenAt; self.width = width; self.height = height
+    }
+    /// Long side over short side, in hundredths: orientation-independent, so a
+    /// rotated copy is the SAME shape and a 4:3 vs 16:9 save is not.
+    var shapeKey: Int {
+        let lo = min(width, height), hi = max(width, height)
+        guard lo > 0 else { return 0 }
+        return Int((Double(hi) / Double(lo) * 100).rounded())
+    }
+}
+
+/// Groups of captures made within `window` seconds of each other that come in
+/// at least two different shapes — a 4:3 and a 16:9 save of one moment, or an
+/// exported crop dated like its original. dHash and burst clustering compare
+/// only same-size frames, so these never reach them. Runs of more than
+/// `maxGroup` captures are a burst, not a pair, and are left alone. Only the
+/// members that make the group mixed matter, but every member is returned so
+/// the confirmation step can judge them all.
+public func momentShapeCandidates(_ items: [MomentItem], window: Double = 1.0,
+                                  maxGroup: Int = 6) -> [[String]] {
+    let sorted = items.filter { $0.width > 0 && $0.height > 0 }
+        .sorted { ($0.takenAt, $0.id) < ($1.takenAt, $1.id) }
+    var out: [[String]] = []
+    var run: [MomentItem] = []
+    func flush() {
+        if run.count >= 2, run.count <= maxGroup, Set(run.map(\.shapeKey)).count >= 2 {
+            out.append(run.map(\.id))
+        }
+        run = []
+    }
+    for item in sorted {
+        if let first = run.first, let last = run.last,
+           item.takenAt - last.takenAt <= window, item.takenAt - first.takenAt <= 2 * window {
+            run.append(item)
+        } else {
+            flush()
+            run = [item]
+        }
+    }
+    flush()
+    return out
+}
+
+/// Cosine similarity of two vectors; nil when lengths differ or either is zero.
+public func cosineSimilarity(_ a: [Float], _ b: [Float]) -> Float? {
+    guard a.count == b.count, !a.isEmpty else { return nil }
+    var dot: Float = 0, na: Float = 0, nb: Float = 0
+    for i in a.indices { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
+    guard na > 0, nb > 0 else { return nil }
+    return dot / (na.squareRoot() * nb.squareRoot())
+}

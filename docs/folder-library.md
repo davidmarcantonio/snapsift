@@ -1,6 +1,6 @@
 # Shared Folder sessions
 
-The root `SnapsiftFolder` product owns Folder scan, review, removal and history orchestration on iOS 17 and macOS 14. It also exports the former `SnapsiftAppSupport` review state and formatting helpers, with the same names. App shells own folder picking, observation, localization and confirmation UI. There are no third-party dependencies.
+The root `SnapsiftFolder` product owns Folder scan, review, removal and history orchestration on iOS 27 and macOS 27. It also exports the former `SnapsiftAppSupport` review state and formatting helpers, with the same names. App shells own folder picking, observation, localization and confirmation UI. There are no third-party dependencies.
 
 ## Folders and scan
 

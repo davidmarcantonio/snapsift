@@ -130,3 +130,15 @@ public final class PhotoKitImageProvider: ImageProvider {
         #endif
     }
 }
+
+extension PhotoKitImageProvider: VersionedImageProvider {
+    /// Photos bumps `modificationDate` on any change to the asset (edits,
+    /// rotation, revert, and also favorites or captions). Over-invalidating
+    /// costs only a re-read; under-invalidating is impossible for pixel
+    /// changes. Pixel size is included so a replaced original never matches.
+    public func contentVersion(for itemIdentifier: String) -> String? {
+        guard let asset = assetsByID[itemIdentifier],
+              let modified = asset.modificationDate else { return nil }
+        return "pk|\(modified.timeIntervalSinceReferenceDate)|\(asset.pixelWidth)x\(asset.pixelHeight)"
+    }
+}

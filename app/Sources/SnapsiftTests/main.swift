@@ -1,5 +1,6 @@
 import Foundation
 import SnapsiftCore
+import SnapsiftVision
 @testable import SnapsiftPhotoKit
 @testable import SnapsiftFolder
 
@@ -325,6 +326,40 @@ do {
 }
 check(groupByHash([(1, "a"), (2, "b")], maxDistance: 0).isEmpty, "distance zero keeps distinct")
 checkHashGroupingEquivalence()
+do {
+    // Small clusters pass through untouched.
+    let small: [[(UInt64, String)]] = [[(0, "a"), (1, "b")]]
+    let r = refineOversizedClusters(small, startDistance: 8, maxCluster: 3)
+    check(r.kept.count == 1 && r.kept[0] == ["a", "b"] && r.skipped == 0,
+          "refine: in-bounds cluster unchanged")
+}
+do {
+    // A chain 0→1→3→7→15 (each one bit from the next) is one cluster at
+    // distance 1 but splits at distance 0 into singles. With two exact pairs
+    // hidden inside, refinement keeps both pairs instead of dropping all.
+    let chain: [(UInt64, String)] = [(0b0000, "a1"), (0b0000, "a2"), (0b0001, "b"),
+                                     (0b0011, "c"), (0b0111, "d1"), (0b0111, "d2"),
+                                     (0b1111, "e")]
+    let r = refineOversizedClusters([chain], startDistance: 1, maxCluster: 3, step: 1)
+    check(r.skipped == 0, "refine: chained blob yields no skip")
+    check(Set(r.kept.map { Set($0) }) == Set([Set(["a1", "a2"]), Set(["d1", "d2"])]),
+          "refine: exact pairs inside an oversized chain survive")
+}
+do {
+    // Many photos sharing ONE exact hash can't be split: still skipped, counted once.
+    let solid = (0..<10).map { (UInt64(42), "s\($0)") }
+    let r = refineOversizedClusters([solid], startDistance: 8, maxCluster: 5)
+    check(r.kept.isEmpty && r.skipped == 1, "refine: identical-hash blob stays skipped")
+}
+do {
+    // Two tight families chained by a bridge split at a tighter distance.
+    let famA: [(UInt64, String)] = (0..<3).map { (UInt64(1) << UInt64($0), "A\($0)") }
+    let famB: [(UInt64, String)] = (0..<3).map { (UInt64(0xFF00) | (UInt64(1) << UInt64($0 + 16)), "B\($0)") }
+    let r = refineOversizedClusters([famA + famB], startDistance: 64, maxCluster: 4, step: 30)
+    check(r.skipped == 0 && r.kept.count == 2
+          && Set(r.kept.map { Set($0) }) == Set([Set(famA.map { $0.1 }), Set(famB.map { $0.1 })]),
+          "refine: bridged families separate at a tighter distance")
+}
 
 print("Source picker (slice 2)")
 // AlbumItem.estimatedCount: -1 encodes NSNotFound so the UI can distinguish
@@ -2662,6 +2697,13 @@ func checkCommitOrchestration() async {
     } catch { check(false, "orchestration: empty candidate test threw \(error)") }
 }
 
+// The on-disk scan cache stays off for the suite; ScanStoreTests installs
+// its own in-memory store and removes it again.
+await LookAlikeScanner.usePersistentStore(nil)
+await checkScanResultStore()
+checkRatingsAndKeywords()
+checkMomentShapes()
+await checkMomentScanner()
 await checkCommitOrchestration()
 await checkExactDuplicatePass()
 await checkImageProviderSeam()
